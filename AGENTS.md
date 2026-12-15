@@ -38,6 +38,7 @@ use the editor.
 - All candidate notifications go through `sendRefundMessage` in `src/lib/refund/refund-message.server.ts` (WhatsApp); no e-mail is sent to candidates. Why: one place to wire the Evolution API.
 - The verification code goes only to the `celular` stored on the candidate row, never to a number typed by the visitor. Why: the stored number is the identity proof.
 - Brand images are compressed WebP assets rendered through `BrandLogo`; split pages use `SplitScreen` (both in `src/components/site-chrome.tsx`). Why: one layout and one logo source.
+- Resolve brand asset pointers against the public Lovable deployment origin in `BrandLogo`. Why: self-hosted exports do not serve Lovable's `/__l5e/assets-v1/` infrastructure.
 - Pure refund rules (CPF, PIX key, code validity, masking, spreadsheet rows) live in `src/lib/refund/validation.ts` with tests in `src/test/refund-validation.test.ts`. Why: shared by browser preview and server validation.
 - Official texts and contacts live in `src/lib/site-config.ts`. Why: placeholders are replaced in one file.
 - Sign-in route is `/admin/entrar`; protected pages live under `src/routes/_authenticated/admin/`. Why: the staff area sits at a separate address from the public lookup.

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { SITE } from "@/lib/site-config";
 
 const LOGO_ALT = "SEDUC – Secretaria Municipal de Educação · Prefeitura de Parnaíba";
+// The asset-serving path exists on Lovable, not on exported/self-hosted copies.
+const ASSET_ORIGIN = "https://seduc-sedesc.lovable.app";
 
 /** Marca oficial SEDUC + Prefeitura. "branco" para fundos azuis, "azul" para fundos claros. */
 export function BrandLogo({
@@ -20,7 +22,7 @@ export function BrandLogo({
 }) {
   return (
     <img
-      src={tone === "branco" ? logoBranco.url : logoAzul.url}
+      src={new URL(tone === "branco" ? logoBranco.url : logoAzul.url, ASSET_ORIGIN).href}
       alt={LOGO_ALT}
       width={720}
       height={110}
