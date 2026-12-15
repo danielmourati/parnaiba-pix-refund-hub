@@ -74,7 +74,7 @@ export async function parseCandidatesFile(file: File): Promise<ParsedFile> {
 export const TEMPLATE_CSV =
   "\uFEFF" +
   IMPORT_FIELDS.join(";") +
-  "\r\nMaria Exemplo da Silva;529.982.247-25;2026000123;maria@exemplo.com;Professor;85,00\r\n";
+  "\r\nMaria Exemplo da Silva;529.982.247-25;2026000123;(86) 99999-0000;maria@exemplo.com;Professor;85,00\r\n";
 
 export function toCsv(rows: (string | number)[][]): string {
   const esc = (v: string | number) => {

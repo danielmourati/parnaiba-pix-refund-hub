@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { BrandMark } from "@/components/site-chrome";
+import { BrandLogo } from "@/components/site-chrome";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,7 +56,7 @@ function ResetPassword() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm">
-        <BrandMark className="h-10 w-10" />
+        <BrandLogo priority className="h-10 w-auto" />
         <h1 className="mt-4 text-2xl font-bold tracking-tight">Criar nova senha</h1>
         {ready ? (
           <form onSubmit={onSubmit} className="mt-6 space-y-4">

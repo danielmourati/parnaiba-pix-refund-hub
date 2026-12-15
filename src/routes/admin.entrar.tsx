@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
-import { BrandMark } from "@/components/site-chrome";
+import { SplitScreen } from "@/components/site-chrome";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,31 +84,13 @@ function Entrar() {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      <aside className="bg-hero relative hidden flex-col justify-between p-12 text-brand-deep-foreground lg:flex">
-        <div className="flex items-center gap-3">
-          <span className="rounded-xl bg-card p-2">
-            <BrandMark className="h-9 w-9" />
-          </span>
-          <span className="text-sm font-semibold tracking-wide uppercase">{SITE.orgao}</span>
-        </div>
-        <div>
-          <div className="mb-6 h-1 w-16 bg-gold" />
-          <h2 className="text-4xl leading-tight font-extrabold tracking-tight">Gestão dos reembolsos de inscrição</h2>
-          <p className="mt-4 max-w-md text-base opacity-90">
-            Envie a planilha de candidatos, acompanhe os pedidos e registre os pagamentos via PIX.
-          </p>
-        </div>
-        <p className="text-xs opacity-75">{SITE.concurso}</p>
-      </aside>
-
-      <main className="flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-sm">
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <BrandMark className="h-10 w-10" />
-            <span className="text-sm font-semibold">{SITE.orgao}</span>
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight">Área restrita</h1>
+    <SplitScreen
+      title="Gestão dos reembolsos de inscrição"
+      text="Envie a planilha de candidatos, acompanhe os pedidos e registre os pagamentos via PIX."
+      note={SITE.concurso}
+    >
+      <div className="mx-auto w-full max-w-sm">
+          <h2 className="text-2xl font-bold tracking-tight">Área restrita</h2>
           <p className="mt-1 text-sm text-muted-foreground">Acesso exclusivo da equipe da prefeitura.</p>
 
           {mode !== "esqueci" && (
@@ -174,8 +156,7 @@ function Entrar() {
               Ir para a consulta
             </Link>
           </div>
-        </div>
-      </main>
-    </div>
+      </div>
+    </SplitScreen>
   );
 }

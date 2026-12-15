@@ -31,7 +31,7 @@ export function hashCode(candidateId: string, code: string): Promise<string> {
   return sha256Hex(`${candidateId}:${code}`);
 }
 
-const CANDIDATE_COLUMNS = "id, cpf, matricula, nome, email, cargo, valor_centavos";
+const CANDIDATE_COLUMNS = "id, cpf, matricula, nome, celular, cargo, valor_centavos";
 
 /** Busca por CPF (11 dígitos válidos) ou por número de matrícula. */
 export async function findCandidate(query: string) {

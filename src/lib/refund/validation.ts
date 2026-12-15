@@ -51,6 +51,29 @@ export function maskEmail(email: string): string {
   return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
 }
 
+/** Celular do Brasil com DDD. Devolve 55 + DDD + número (13 dígitos) ou null. */
+export function normalizeCelular(value: string): string | null {
+  let d = onlyDigits(value);
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
+  if (d.length === 11 && d.startsWith("0")) return null;
+  if (d.length !== 11 || d.charAt(2) !== "9") return null;
+  return `55${d}`;
+}
+
+/** (86) 99999-0012 */
+export function formatCelular(celular: string): string {
+  const d = onlyDigits(celular).slice(-11);
+  if (d.length !== 11) return celular;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+/** (86) 9****-**12 */
+export function maskCelular(celular: string | null): string {
+  const d = onlyDigits(celular ?? "").slice(-11);
+  if (d.length !== 11) return "não informado";
+  return `(${d.slice(0, 2)}) ${d.charAt(2)}****-**${d.slice(9)}`;
+}
+
 export function maskPixKey(key: string): string {
   if (key.length <= 5) return "***";
   return `${key.slice(0, 3)}***${key.slice(-2)}`;
@@ -108,12 +131,9 @@ export function validatePixKey(type: PixKeyType, rawKey: string, candidateCpf: s
       return { ok: true, key: e };
     }
     case "celular": {
-      let d = onlyDigits(key);
-      if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
-      if (d.length !== 11 || d.charAt(2) !== "9" || d.startsWith("0")) {
-        return { ok: false, error: "Informe o celular com DDD, por exemplo (86) 99999-0000." };
-      }
-      return { ok: true, key: `+55${d}` };
+      const c = normalizeCelular(key);
+      if (!c) return { ok: false, error: "Informe o celular com DDD, por exemplo (86) 99999-0000." };
+      return { ok: true, key: `+${c}` };
     }
     case "aleatoria": {
       if (!UUID_RE.test(key)) {
@@ -137,14 +157,16 @@ export function checkCodeUsable(state: CodeState, now: Date = new Date()): CodeC
 
 // ---------- Planilha de candidatos ----------
 
-export const IMPORT_FIELDS = ["nome", "cpf", "matricula", "email", "cargo", "valor"] as const;
+export const IMPORT_FIELDS = ["nome", "cpf", "matricula", "celular", "email", "cargo", "valor"] as const;
 export type ImportField = (typeof IMPORT_FIELDS)[number];
-export const REQUIRED_IMPORT_FIELDS: ImportField[] = ["nome", "cpf", "matricula", "email", "valor"];
+// O código de verificação vai para o WhatsApp do cadastro; o e-mail é opcional.
+export const REQUIRED_IMPORT_FIELDS: ImportField[] = ["nome", "cpf", "matricula", "celular", "valor"];
 
 export type ImportRow = {
   cpf: string;
   matricula: string;
   nome: string;
+  celular: string;
   email: string;
   cargo: string | null;
   valor_centavos: number;
@@ -171,6 +193,17 @@ const HEADER_ALIASES: Record<string, ImportField> = {
   ndematricula: "matricula",
   numinscricao: "matricula",
   email: "email",
+  celular: "celular",
+  cel: "celular",
+  telefone: "celular",
+  telefonecelular: "celular",
+  fone: "celular",
+  whatsapp: "celular",
+  celularwhatsapp: "celular",
+  telefonewhatsapp: "celular",
+  numerocelular: "celular",
+  numerodocelular: "celular",
+  contato: "celular",
   cargo: "cargo",
   vaga: "cargo",
   valor: "valor",
@@ -220,17 +253,21 @@ export function parseImportRow(rec: Partial<Record<ImportField, unknown>>): Impo
   else if (matricula.length > 40) errors.push("matrícula muito longa");
 
   const email = cellToString(rec.email).toLowerCase();
-  if (email === "") errors.push("e-mail vazio");
-  else if (!isValidEmail(email)) errors.push("e-mail inválido");
+  if (email !== "" && !isValidEmail(email)) errors.push("e-mail inválido");
+
+  const celularRaw = cellToString(rec.celular);
+  const celular = normalizeCelular(celularRaw);
+  if (celularRaw === "") errors.push("celular vazio");
+  else if (!celular) errors.push("celular inválido");
 
   const valor = parseValorToCentavos(typeof rec.valor === "number" ? rec.valor : cellToString(rec.valor));
   if (valor == null) errors.push("valor ausente ou inválido");
 
   const cargo = cellToString(rec.cargo);
 
-  if (errors.length > 0 || valor == null) return { ok: false, errors };
+  if (errors.length > 0 || valor == null || !celular) return { ok: false, errors };
   return {
     ok: true,
-    row: { cpf, matricula, nome, email, cargo: cargo === "" ? null : cargo.slice(0, 200), valor_centavos: valor },
+    row: { cpf, matricula, nome, celular, email, cargo: cargo === "" ? null : cargo.slice(0, 200), valor_centavos: valor },
   };
 }

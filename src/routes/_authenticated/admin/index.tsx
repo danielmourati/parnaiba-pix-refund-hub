@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { exportRequests, getStats, listRequests, markPaid } from "@/lib/refund/admin.functions";
 import { downloadBlob, toCsv } from "@/lib/refund/parse-file";
-import { PIX_KEY_LABELS, formatBRL, formatCpf, formatDateBR, type PixKeyType } from "@/lib/refund/validation";
+import { PIX_KEY_LABELS, formatBRL, formatCelular, formatCpf, formatDateBR, type PixKeyType } from "@/lib/refund/validation";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   component: Pedidos,
@@ -72,9 +72,9 @@ function Pedidos() {
       setSelected(new Set());
       toast.success(`${res.updated} pedido(s) marcado(s) como pago.`, {
         description:
-          res.emailsSent < res.updated
-            ? "O aviso por e-mail ainda não está disponível; os candidatos veem o pagamento ao consultar."
-            : "Os candidatos foram avisados por e-mail.",
+          res.messagesSent < res.updated
+            ? "O aviso por WhatsApp ainda não está disponível; os candidatos veem o pagamento ao consultar."
+            : "Os candidatos foram avisados por WhatsApp.",
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-requests"] }),
@@ -93,13 +93,13 @@ function Pedidos() {
         return;
       }
       const csv = toCsv([
-        ["Protocolo", "Nome", "CPF", "Matrícula", "E-mail", "Valor", "Tipo de chave", "Chave PIX", "Situação", "Data do pedido", "Data do pagamento"],
+        ["Protocolo", "Nome", "CPF", "Matrícula", "Celular", "Valor", "Tipo de chave", "Chave PIX", "Situação", "Data do pedido", "Data do pagamento"],
         ...rows.map((r) => [
           r.protocolo,
           r.nome,
           formatCpf(r.cpf),
           r.matricula,
-          r.email,
+          r.celular ? formatCelular(r.celular) : "",
           (r.valorCentavos / 100).toFixed(2).replace(".", ","),
           pixLabel(r.pixKeyType),
           r.pixKey,

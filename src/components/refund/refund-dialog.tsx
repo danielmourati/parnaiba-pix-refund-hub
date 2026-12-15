@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, Clock, Loader2, MailCheck, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, MessageCircle, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -33,7 +33,7 @@ import { SITE } from "@/lib/site-config";
 
 export type SearchHit = {
   nome: string;
-  email: string;
+  celular: string;
   valorCentavos: number;
   status: "sem_pedido" | "solicitado" | "pago";
   protocolo: string | null;
@@ -42,7 +42,7 @@ export type SearchHit = {
 
 type Verified = {
   token: string;
-  candidate: { nome: string; cpf: string; matricula: string; email: string; cargo: string | null; valorCentavos: number };
+  candidate: { nome: string; cpf: string; matricula: string; celular: string; cargo: string | null; valorCentavos: number };
   request: { protocolo: string; pixKeyType: PixKeyType; pixKey: string } | null;
 };
 
@@ -67,7 +67,7 @@ function Row({ label, value }: { label: string; value: string }) {
 function ContactHint() {
   return (
     <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-      Não tem mais acesso a este e-mail? Procure a prefeitura: {SITE.contato.telefone} · {SITE.contato.email}
+      Não usa mais este número? Procure a prefeitura: {SITE.contato.telefone} · {SITE.contato.email}
     </p>
   );
 }
@@ -115,16 +115,18 @@ export function RefundDialog({
         setCode("");
         setCooldown(RESEND_COOLDOWN_SECONDS);
         setStep("code");
-        toast.success(`Código enviado para ${res.email}`);
+        toast.success(`Código enviado para o WhatsApp ${res.celular}`);
         return;
       }
       if (res.reason === "cooldown") {
         setCooldown(res.retryInSeconds);
         setNotice(`Um código já foi enviado. Aguarde ${res.retryInSeconds} segundos para pedir outro.`);
-      } else if (res.reason === "email_unavailable") {
+      } else if (res.reason === "whatsapp_unavailable") {
         setNotice(
-          "O envio de e-mails ainda não está disponível. Tente novamente mais tarde ou procure o atendimento da prefeitura.",
+          "O envio do código por WhatsApp ainda não está disponível. Tente novamente mais tarde ou procure o atendimento da prefeitura.",
         );
+      } else if (res.reason === "no_phone") {
+        setNotice("Não há celular no seu cadastro. Procure o atendimento da prefeitura para atualizar seus dados.");
       } else if (res.reason === "already_paid") {
         setNotice("Este reembolso já foi pago.");
       } else {
@@ -213,12 +215,12 @@ export function RefundDialog({
             <DialogHeader>
               <DialogTitle>Inscrição encontrada</DialogTitle>
               <DialogDescription>
-                Por segurança, parte dos dados fica oculta até a confirmação por e-mail.
+                Por segurança, parte dos dados fica oculta até a confirmação pelo WhatsApp.
               </DialogDescription>
             </DialogHeader>
             <dl className="divide-y rounded-lg border px-4">
               <Row label="Candidato" value={hit.nome} />
-              <Row label="E-mail do cadastro" value={hit.email} />
+              <Row label="WhatsApp do cadastro" value={hit.celular} />
               <Row label="Valor a devolver" value={formatBRL(hit.valorCentavos)} />
               <Row
                 label="Situação"
@@ -260,11 +262,11 @@ export function RefundDialog({
                 )}
                 <Button className="w-full" size="lg" disabled={sendCode.isPending || cooldown > 0} onClick={() => sendCode.mutate()}>
                   {sendCode.isPending && <Loader2 className="animate-spin" />}
-                  {hit.status === "solicitado" ? "Corrigir chave PIX" : "Solicitar reembolso"}
+                  {hit.status === "solicitado" ? "Corrigir chave PIX" : "Receber código no WhatsApp"}
                   {cooldown > 0 ? ` (${cooldown}s)` : ""}
                 </Button>
                 <p className="text-center text-xs text-muted-foreground">
-                  Enviaremos um código de verificação para o e-mail do cadastro.
+                  Enviaremos um código de verificação para o WhatsApp do cadastro.
                 </p>
                 <Button
                   variant="link"
@@ -287,10 +289,10 @@ export function RefundDialog({
           <>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
-                <MailCheck className="h-5 w-5 text-primary" /> Digite o código
+                <MessageCircle className="h-5 w-5 text-primary" /> Digite o código
               </DialogTitle>
               <DialogDescription>
-                Informe o código de 6 dígitos enviado para {hit.email}. Ele vale por 15 minutos.
+                Informe o código de 6 dígitos enviado para o WhatsApp {hit.celular}. Ele vale por 15 minutos.
               </DialogDescription>
             </DialogHeader>
             <form

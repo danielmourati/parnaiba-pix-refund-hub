@@ -1,36 +1,71 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import logoAzul from "@/assets/logo-seduc-parnaiba-azul.webp.asset.json";
+import logoBranco from "@/assets/logo-seduc-parnaiba-branco.webp.asset.json";
 import { Button } from "@/components/ui/button";
 import { SITE } from "@/lib/site-config";
 
-export function BrandMark({ className }: { className?: string }) {
+const LOGO_ALT = "SEDUC – Secretaria Municipal de Educação · Prefeitura de Parnaíba";
+
+/** Marca oficial SEDUC + Prefeitura. "branco" para fundos azuis, "azul" para fundos claros. */
+export function BrandLogo({
+  tone = "azul",
+  className,
+  priority = false,
+}: {
+  tone?: "azul" | "branco";
+  className?: string;
+  priority?: boolean;
+}) {
   return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      <path d="M32 4 8 12v18c0 15 10 25 24 30 14-5 24-15 24-30V12L32 4Z" className="fill-primary" />
-      <path
-        d="M24 44V20h10c6 0 10 3.6 10 8.6S40 37 34 37h-4v7h-6Zm6-12.4h3.6c2.6 0 4.2-1.2 4.2-3.1s-1.6-3.1-4.2-3.1H30v6.2Z"
-        className="fill-gold"
-      />
-    </svg>
+    <img
+      src={tone === "branco" ? logoBranco.url : logoAzul.url}
+      alt={LOGO_ALT}
+      width={720}
+      height={110}
+      decoding="async"
+      {...(priority ? { fetchPriority: "high" as const } : { loading: "lazy" as const })}
+      className={className}
+    />
   );
 }
 
-export function Brand() {
+/** Tela dividida: painel azul com a marca e o título à esquerda, conteúdo à direita. */
+export function SplitScreen({
+  title,
+  text,
+  note,
+  children,
+}: {
+  title: string;
+  text: string;
+  note?: string;
+  children: ReactNode;
+}) {
   return (
-    <Link to="/" className="flex min-w-0 items-center gap-3">
-      <BrandMark className="h-10 w-10 shrink-0" />
-      <span className="min-w-0 leading-tight">
-        <span className="block truncate text-sm font-semibold text-foreground">{SITE.orgao}</span>
-        <span className="block truncate text-xs text-muted-foreground">{SITE.name}</span>
-      </span>
-    </Link>
+    <div className="grid lg:min-h-screen lg:grid-cols-2">
+      <aside className="relative flex flex-col bg-primary px-6 pt-8 pb-10 text-primary-foreground lg:sticky lg:top-0 lg:h-screen lg:px-14 lg:py-12 xl:px-20">
+        <Link to="/" className="block w-fit">
+          <BrandLogo tone="branco" priority className="h-auto w-64 max-w-full sm:w-80" />
+        </Link>
+        <div className="mt-10 max-w-lg lg:my-auto">
+          <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-balance sm:text-4xl xl:text-5xl">
+            {title}
+          </h1>
+          <p className="mt-4 text-base leading-relaxed opacity-90 lg:text-lg">{text}</p>
+        </div>
+        {note && <p className="mt-8 text-xs leading-relaxed opacity-75 lg:mt-0">{note}</p>}
+        <div className="absolute inset-x-0 bottom-0 h-1.5 bg-gold" />
+      </aside>
+      <main className="flex flex-col justify-center bg-card px-6 py-10 lg:px-14 lg:py-12 xl:px-20">{children}</main>
+    </div>
   );
 }
 
 export function GovBar() {
   return (
-    <div className="bg-brand-deep text-brand-deep-foreground">
+    <div className="bg-primary text-primary-foreground">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-1.5 text-xs">
         <span className="truncate font-medium tracking-wide uppercase">
           {SITE.orgao} · {SITE.uf}
@@ -42,42 +77,20 @@ export function GovBar() {
   );
 }
 
-export function SiteHeader() {
-  return (
-    <header className="border-b bg-card">
-      <GovBar />
-      <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3">
-        <Brand />
-        <nav className="flex items-center gap-1 text-sm">
-          <a href="#como-funciona" className="hidden rounded-md px-3 py-2 text-muted-foreground hover:text-foreground md:inline">
-            Como funciona
-          </a>
-          <a href="#duvidas" className="hidden rounded-md px-3 py-2 text-muted-foreground hover:text-foreground md:inline">
-            Dúvidas
-          </a>
-          <a href="#atendimento" className="hidden rounded-md px-3 py-2 text-muted-foreground hover:text-foreground md:inline">
-            Atendimento
-          </a>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/entrar">Área restrita</Link>
-          </Button>
-        </nav>
-      </div>
-    </header>
-  );
-}
-
 export function SiteFooter() {
   return (
     <footer className="mt-auto bg-brand-deep text-brand-deep-foreground">
-      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-6 py-8 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
           <p className="font-semibold">{SITE.orgao}</p>
-          <p className="opacity-80">{SITE.concurso}</p>
+          <p className="opacity-80">{SITE.concursoCurto}</p>
         </div>
-        <div className="flex gap-5">
+        <div className="flex shrink-0 flex-wrap gap-5">
           <Link to="/privacidade" className="underline-offset-4 hover:underline">
             Política de privacidade
+          </Link>
+          <Link to="/admin/entrar" className="underline-offset-4 hover:underline">
+            Área restrita
           </Link>
           <Link to="/" className="underline-offset-4 hover:underline">
             Consulta

@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
-import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { SplitScreen } from "@/components/site-chrome";
 import { SITE } from "@/lib/site-config";
 
 const TITLE = "Política de privacidade — Reembolso de Inscrições";
@@ -22,15 +22,17 @@ export const Route = createFileRoute("/privacidade")({
 
 function Privacidade() {
   return (
-    <div className="flex min-h-screen flex-col">
-      <SiteHeader />
-      <main className="mx-auto w-full max-w-3xl px-4 py-12">
-        <h1 className="text-3xl font-bold tracking-tight">Política de privacidade</h1>
-        <div className="mt-6 space-y-6 text-sm leading-relaxed text-foreground/85">
+    <SplitScreen
+      title="Política de privacidade"
+      text="Como a Prefeitura de Parnaíba trata os dados dos candidatos na devolução da taxa de inscrição."
+      note={SITE.concurso}
+    >
+      <div className="mx-auto w-full max-w-xl">
+        <div className="space-y-6 text-sm leading-relaxed text-foreground/85">
           <section>
             <h2 className="text-lg font-semibold text-foreground">Finalidade</h2>
             <p className="mt-2">
-              Os dados são tratados exclusivamente para identificar o candidato e devolver a taxa de inscrição do{" "}
+              Os dados são tratados exclusivamente para identificar o candidato e devolver a taxa de inscrição dos{" "}
               {SITE.concurso}, com base no cumprimento de obrigação legal e na execução de políticas públicas (Lei nº
               13.709/2018, art. 7º, II e III).
             </p>
@@ -38,16 +40,16 @@ function Privacidade() {
           <section>
             <h2 className="text-lg font-semibold text-foreground">Dados tratados</h2>
             <ul className="mt-2 list-disc space-y-1 pl-5">
-              <li>Dados da inscrição: nome, CPF, número de matrícula, e-mail, cargo e valor pago.</li>
+              <li>Dados da inscrição: nome, CPF, número de matrícula, celular, cargo e valor pago.</li>
               <li>Dados do pedido: tipo e chave PIX, declaração de titularidade, datas do pedido e do pagamento.</li>
-              <li>Código de verificação enviado por e-mail, guardado de forma irreversível e por tempo limitado.</li>
+              <li>Código de verificação enviado por WhatsApp ao celular do cadastro, guardado de forma irreversível e por tempo limitado.</li>
             </ul>
           </section>
           <section>
             <h2 className="text-lg font-semibold text-foreground">Acesso e proteção</h2>
             <p className="mt-2">
               A consulta pública exibe apenas dados parcialmente ocultos. Os dados completos só aparecem após a
-              confirmação pelo código enviado ao e-mail do cadastro. Somente a equipe autorizada da prefeitura acessa
+              confirmação pelo código enviado ao WhatsApp do cadastro. Somente a equipe autorizada da prefeitura acessa
               os pedidos e as chaves PIX, para realizar os pagamentos.
             </p>
           </section>
@@ -66,8 +68,10 @@ function Privacidade() {
             </p>
           </section>
         </div>
-      </main>
-      <SiteFooter />
-    </div>
+        <Link to="/" className="mt-8 inline-block text-sm font-medium text-primary underline-offset-4 hover:underline">
+          Voltar para a consulta
+        </Link>
+      </div>
+    </SplitScreen>
   );
 }

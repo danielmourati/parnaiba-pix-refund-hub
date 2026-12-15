@@ -1,11 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Banknote, FileSearch, KeyRound, Loader2, Mail, MapPin, Phone, Search, ShieldCheck, Clock } from "lucide-react";
+import { Banknote, Clock, FileSearch, KeyRound, Loader2, Mail, MapPin, MessageCircle, Phone, Search } from "lucide-react";
 import { useState } from "react";
 
 import { RefundDialog, type SearchHit } from "@/components/refund/refund-dialog";
-import { LgpdNotice, SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { LgpdNotice, SiteFooter, SplitScreen } from "@/components/site-chrome";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { SITE } from "@/lib/site-config";
 
 const TITLE = "Reembolso de Inscrições — Prefeitura de Parnaíba";
 const DESCRIPTION =
-  "Consulte sua inscrição no concurso cancelado pelo Município de Parnaíba e solicite a devolução da taxa via PIX.";
+  "Consulte sua inscrição nos processos seletivos SEDUC e SEDESC cancelados pelo Município de Parnaíba e solicite a devolução da taxa via PIX.";
 
 // The home route ships no og:image, so serve-time hosting can inject the
 // project's social preview (explicit og:image or latest screenshot).
@@ -36,7 +36,7 @@ export const Route = createFileRoute("/")({
 
 const STEPS = [
   { icon: FileSearch, title: "Consulte", text: "Informe seu CPF ou número de matrícula para localizar a inscrição." },
-  { icon: Mail, title: "Confirme por e-mail", text: "Enviamos um código de 6 dígitos para o e-mail do seu cadastro." },
+  { icon: MessageCircle, title: "Confirme pelo WhatsApp", text: "Enviamos um código de 6 dígitos para o WhatsApp do seu cadastro." },
   { icon: KeyRound, title: "Informe a chave PIX", text: "Digite o código na plataforma e cadastre uma chave PIX em seu nome." },
   { icon: Banknote, title: "Receba", text: "A prefeitura faz a devolução e você acompanha a situação por aqui." },
 ];
@@ -44,15 +44,19 @@ const STEPS = [
 const FAQ = [
   {
     q: "Quem tem direito à devolução?",
-    a: `Todos os candidatos com inscrição paga no ${SITE.concurso}, cancelado pelo ${SITE.atoCancelamento}.`,
+    a: `Todos os candidatos com inscrição paga nos ${SITE.concurso}, cancelados pelo ${SITE.atoCancelamento}.`,
+  },
+  {
+    q: "Por que os seletivos foram cancelados?",
+    a: `${SITE.historico} A organização dos seletivos era da ${SITE.organizadora}.`,
   },
   {
     q: "Posso indicar a conta de outra pessoa?",
     a: "Não. A chave PIX (CPF, e-mail, celular ou chave aleatória) precisa ser de uma conta em nome do próprio candidato.",
   },
   {
-    q: "Não tenho mais acesso ao e-mail do cadastro. O que faço?",
-    a: "Procure o atendimento da prefeitura com um documento de identificação. A troca do e-mail é feita apenas pela equipe.",
+    q: "Não uso mais o celular do cadastro. O que faço?",
+    a: "Procure o atendimento da prefeitura com um documento de identificação. A troca do número é feita apenas pela equipe.",
   },
   {
     q: "Errei a chave PIX. Posso corrigir?",
@@ -60,7 +64,7 @@ const FAQ = [
   },
   {
     q: "A prefeitura pede senha ou código do banco?",
-    a: "Nunca. O único código usado é o de verificação enviado ao seu e-mail, digitado somente nesta plataforma.",
+    a: "Nunca. O único código usado é o de verificação enviado ao seu WhatsApp, digitado somente nesta plataforma. Não informe esse código a ninguém.",
   },
 ];
 
@@ -104,64 +108,66 @@ function Index() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <SiteHeader />
-      <main>
-        <section className="bg-hero text-brand-deep-foreground">
-          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] md:items-center md:py-20">
-            <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-gold px-3 py-1 text-xs font-semibold text-gold-foreground">
-                <ShieldCheck className="h-3.5 w-3.5" /> {SITE.concurso}
-              </p>
-              <h1 className="mt-5 text-4xl leading-tight font-extrabold tracking-tight text-balance md:text-5xl">
-                Devolução da taxa de inscrição do concurso cancelado
-              </h1>
-              <p className="mt-4 max-w-xl text-base leading-relaxed opacity-90 md:text-lg">
-                O Município de Parnaíba cancelou o concurso e vai devolver, via PIX, o valor pago por cada candidato
-                inscrito. Consulte sua inscrição e faça o pedido em poucos minutos.
-              </p>
-            </div>
-
-            <form onSubmit={onSubmit} className="rounded-2xl bg-card p-6 text-card-foreground shadow-card md:p-8">
-              <h2 className="text-xl font-bold">Consultar inscrição</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Use o CPF ou o número de matrícula informado na inscrição.</p>
-              <div className="mt-5 space-y-2">
-                <Label htmlFor="consulta">CPF ou número de matrícula</Label>
-                <Input
-                  id="consulta"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="000.000.000-00"
-                  inputMode="text"
-                  autoComplete="off"
-                  maxLength={40}
-                  className="h-12 text-base"
-                />
-              </div>
-              <Button type="submit" size="lg" className="mt-4 h-12 w-full text-base" disabled={search.isPending || query.trim() === ""}>
-                {search.isPending ? <Loader2 className="animate-spin" /> : <Search />}
-                Consultar
-              </Button>
-              {notFound && (
-                <Alert variant="destructive" className="mt-4">
-                  <AlertTitle>Inscrição não encontrada</AlertTitle>
-                  <AlertDescription>
-                    Confira o número digitado. Se o problema continuar, fale com o atendimento: {SITE.contato.telefone}.
-                  </AlertDescription>
-                </Alert>
-              )}
-              {search.isError && (
-                <Alert variant="destructive" className="mt-4">
-                  <AlertDescription>Não foi possível consultar agora. Tente novamente em instantes.</AlertDescription>
-                </Alert>
-              )}
-              <p className="mt-4 text-xs text-muted-foreground">
-                Seus dados são usados apenas para a devolução, conforme a LGPD.
-              </p>
-            </form>
+      <SplitScreen
+        title="Devolução da taxa de inscrição dos seletivos cancelados"
+        text="O Município de Parnaíba vai devolver, via PIX, o valor pago por cada candidato inscrito nos seletivos da SEDUC e da SEDESC. Consulte sua inscrição e faça o pedido em poucos minutos."
+        note={SITE.concurso}
+      >
+        <form onSubmit={onSubmit} className="mx-auto w-full max-w-md">
+          <h2 className="text-2xl font-bold tracking-tight">Consultar inscrição</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Use o CPF ou o número de matrícula informado na inscrição.</p>
+          <div className="mt-6 space-y-2">
+            <Label htmlFor="consulta">CPF ou número de matrícula</Label>
+            <Input
+              id="consulta"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="000.000.000-00"
+              inputMode="text"
+              autoComplete="off"
+              maxLength={40}
+              className="h-12 text-base"
+            />
           </div>
-        </section>
-
-        <section id="como-funciona" className="mx-auto max-w-6xl scroll-mt-6 px-4 py-14">
+          <Button type="submit" size="lg" className="mt-4 h-12 px-8 text-base" disabled={search.isPending || query.trim() === ""}>
+            {search.isPending ? <Loader2 className="animate-spin" /> : <Search />}
+            Consultar
+          </Button>
+          {notFound && (
+            <Alert variant="destructive" className="mt-4">
+              <AlertTitle>Inscrição não encontrada</AlertTitle>
+              <AlertDescription>
+                Confira o número digitado. Se o problema continuar, fale com o atendimento: {SITE.contato.telefone}.
+              </AlertDescription>
+            </Alert>
+          )}
+          {search.isError && (
+            <Alert variant="destructive" className="mt-4">
+              <AlertDescription>Não foi possível consultar agora. Tente novamente em instantes.</AlertDescription>
+            </Alert>
+          )}
+          <div className="mt-6 rounded-lg border border-primary/15 bg-secondary p-4 text-sm leading-relaxed text-secondary-foreground">
+            <strong className="font-semibold">Comunicado:</strong> a devolução é feita somente por esta plataforma, com
+            confirmação por código no WhatsApp do cadastro. A prefeitura nunca pede senha ou código do banco.
+          </div>
+          <nav className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
+            <a href="#como-funciona" className="underline-offset-4 hover:text-foreground hover:underline">
+              Como funciona
+            </a>
+            <a href="#duvidas" className="underline-offset-4 hover:text-foreground hover:underline">
+              Dúvidas
+            </a>
+            <a href="#atendimento" className="underline-offset-4 hover:text-foreground hover:underline">
+              Atendimento
+            </a>
+            <Link to="/admin/entrar" className="underline-offset-4 hover:text-foreground hover:underline">
+              Área restrita
+            </Link>
+          </nav>
+        </form>
+      </SplitScreen>
+      <div>
+        <section id="como-funciona" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-14">
           <h2 className="text-2xl font-bold tracking-tight">Como funciona</h2>
           <ol className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((s, i) => (
@@ -179,15 +185,18 @@ function Index() {
           <div className="mt-10 rounded-xl border-l-4 border-gold bg-warning-soft p-5">
             <h3 className="font-semibold">Aviso oficial</h3>
             <ul className="mt-2 space-y-1 text-sm text-foreground/80">
+              <li>Seletivos: {SITE.concurso}</li>
               <li>Ato de cancelamento: {SITE.atoCancelamento}</li>
               <li>Prazo para solicitar: {SITE.prazoPedido}</li>
               <li>Prazo de pagamento: {SITE.prazoPagamento}</li>
             </ul>
+            <h3 className="mt-4 font-semibold">Histórico</h3>
+            <p className="mt-1 text-sm leading-relaxed text-foreground/80">{SITE.historico}</p>
           </div>
         </section>
 
         <section id="duvidas" className="scroll-mt-6 border-y bg-card">
-          <div className="mx-auto max-w-3xl px-4 py-14">
+          <div className="mx-auto max-w-3xl px-6 py-14">
             <h2 className="text-2xl font-bold tracking-tight">Dúvidas frequentes</h2>
             <Accordion type="single" collapsible className="mt-6">
               {FAQ.map((f) => (
@@ -200,7 +209,7 @@ function Index() {
           </div>
         </section>
 
-        <section id="atendimento" className="mx-auto max-w-6xl scroll-mt-6 px-4 py-14">
+        <section id="atendimento" className="mx-auto max-w-6xl scroll-mt-6 px-6 py-14">
           <h2 className="text-2xl font-bold tracking-tight">Atendimento</h2>
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
@@ -217,7 +226,7 @@ function Index() {
             ))}
           </div>
         </section>
-      </main>
+      </div>
       <SiteFooter />
       <LgpdNotice />
 

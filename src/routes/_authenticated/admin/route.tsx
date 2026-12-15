@@ -3,7 +3,7 @@ import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-rout
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, LogOut } from "lucide-react";
 
-import { BrandMark, GovBar } from "@/components/site-chrome";
+import { BrandLogo, GovBar } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { getAdminStatus } from "@/lib/refund/admin.functions";
@@ -40,7 +40,7 @@ function AdminLayout() {
         <GovBar />
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <Link to="/admin" className="flex items-center gap-2">
-            <BrandMark className="h-8 w-8" />
+            <BrandLogo priority className="h-8 w-auto" />
             <span className="text-sm font-semibold">Gestão dos reembolsos</span>
           </Link>
           {status.data?.isAdmin && (

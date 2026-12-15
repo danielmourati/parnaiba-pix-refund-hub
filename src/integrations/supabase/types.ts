@@ -39,6 +39,7 @@ export type Database = {
       candidates: {
         Row: {
           cargo: string | null
+          celular: string | null
           cpf: string
           created_at: string
           email: string
@@ -52,9 +53,10 @@ export type Database = {
         ComputedFields: never
         Insert: {
           cargo?: string | null
+          celular?: string | null
           cpf: string
           created_at?: string
-          email: string
+          email?: string
           id?: string
           import_id?: string | null
           matricula: string
@@ -64,6 +66,7 @@ export type Database = {
         }
         Update: {
           cargo?: string | null
+          celular?: string | null
           cpf?: string
           created_at?: string
           email?: string

@@ -9,7 +9,7 @@ import {
   sha256Hex,
   supabaseAdmin,
 } from "./refund.server";
-import { sendRefundEmail } from "./refund-email.server";
+import { sendRefundMessage } from "./refund-message.server";
 import {
   CODE_TTL_MINUTES,
   MAX_CODE_ATTEMPTS,
@@ -17,7 +17,8 @@ import {
   RESEND_COOLDOWN_SECONDS,
   SESSION_TTL_MINUTES,
   checkCodeUsable,
-  maskEmail,
+  formatCelular,
+  maskCelular,
   maskName,
   maskPixKey,
   validatePixKey,
@@ -38,7 +39,7 @@ export const searchCandidate = createServerFn({ method: "POST" })
     return {
       found: true as const,
       nome: maskName(candidate.nome),
-      email: maskEmail(candidate.email),
+      celular: maskCelular(candidate.celular),
       valorCentavos: candidate.valor_centavos,
       status,
       protocolo: request?.protocolo ?? null,
@@ -53,6 +54,7 @@ export const requestCode = createServerFn({ method: "POST" })
     if (!candidate) return { ok: false as const, reason: "not_found" as const };
     const request = await findRequest(candidate.id);
     if (request?.status === "pago") return { ok: false as const, reason: "already_paid" as const };
+    if (!candidate.celular) return { ok: false as const, reason: "no_phone" as const };
 
     const { data: last } = await supabaseAdmin
       .from("verification_codes")
@@ -84,19 +86,18 @@ export const requestCode = createServerFn({ method: "POST" })
       .single();
     if (error || !row) throw new Error("Falha ao gerar o código");
 
-    const sent = await sendRefundEmail({
+    const sent = await sendRefundMessage({
       kind: "codigo",
-      to: candidate.email,
+      to: candidate.celular,
       nome: candidate.nome,
       code,
       valorCentavos: candidate.valor_centavos,
-      eventId: row.id,
     });
     if (!sent.sent) {
       await supabaseAdmin.from("verification_codes").delete().eq("id", row.id);
-      return { ok: false as const, reason: "email_unavailable" as const };
+      return { ok: false as const, reason: "whatsapp_unavailable" as const };
     }
-    return { ok: true as const, email: maskEmail(candidate.email), validMinutes: CODE_TTL_MINUTES };
+    return { ok: true as const, celular: maskCelular(candidate.celular), validMinutes: CODE_TTL_MINUTES };
   });
 
 export const verifyCode = createServerFn({ method: "POST" })
@@ -155,7 +156,7 @@ export const verifyCode = createServerFn({ method: "POST" })
         nome: candidate.nome,
         cpf: candidate.cpf,
         matricula: candidate.matricula,
-        email: candidate.email,
+        celular: candidate.celular ? formatCelular(candidate.celular) : "",
         cargo: candidate.cargo,
         valorCentavos: candidate.valor_centavos,
       },
@@ -242,17 +243,16 @@ export const submitPix = createServerFn({ method: "POST" })
       .eq("id", session.id);
 
     try {
-      await sendRefundEmail({
+      await sendRefundMessage({
         kind: "pedido",
-        to: candidate.email,
+        to: candidate.celular,
         nome: candidate.nome,
         protocolo,
         pixMasked: maskPixKey(pix.key),
         valorCentavos: candidate.valor_centavos,
-        eventId: `${requestId}-${session.id}`,
       });
     } catch (e) {
-      console.error("[refund] falha ao enviar e-mail de pedido recebido", e);
+      console.error("[refund] falha ao enviar mensagem de pedido recebido", e);
     }
 
     return { ok: true as const, protocolo, valorCentavos: candidate.valor_centavos, pixMasked: maskPixKey(pix.key) };

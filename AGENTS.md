@@ -31,11 +31,13 @@ use the editor.
 
 ## Project rules
 
-- Candidate-facing server functions (`src/lib/refund/refund.functions.ts`) are public and use the service client; they return masked data until the e-mail code is verified. Why: candidate tables have no visitor RLS policy.
+- Candidate-facing server functions (`src/lib/refund/refund.functions.ts`) are public and use the service client; they return masked data until the WhatsApp code is verified. Why: candidate tables have no visitor RLS policy.
 - The post-verification session is a random token whose hash lives on the `verification_codes` row, passed back by the client; no cookie or signing secret. Why: nothing to configure and it expires with the row.
 - Admin server functions use `requireSupabaseAuth` + `assertAdmin` and query through `context.supabase` (RLS as admin). Why: the service client must never decide who is an admin.
 - Admin accounts are granted by e-mail invite (`admin_invites`) claimed on first sign-in in `getAdminStatus`; no trigger on auth tables. Why: a failing auth trigger blocks sign-up.
-- All refund e-mails go through `sendRefundEmail` in `src/lib/refund/refund-email.server.ts`. Why: one place to wire the managed e-mail templates.
+- All candidate notifications go through `sendRefundMessage` in `src/lib/refund/refund-message.server.ts` (WhatsApp); no e-mail is sent to candidates. Why: one place to wire the Evolution API.
+- The verification code goes only to the `celular` stored on the candidate row, never to a number typed by the visitor. Why: the stored number is the identity proof.
+- Brand images are compressed WebP assets rendered through `BrandLogo`; split pages use `SplitScreen` (both in `src/components/site-chrome.tsx`). Why: one layout and one logo source.
 - Pure refund rules (CPF, PIX key, code validity, masking, spreadsheet rows) live in `src/lib/refund/validation.ts` with tests in `src/test/refund-validation.test.ts`. Why: shared by browser preview and server validation.
 - Official texts and contacts live in `src/lib/site-config.ts`. Why: placeholders are replaced in one file.
 - Sign-in route is `/admin/entrar`; protected pages live under `src/routes/_authenticated/admin/`. Why: the staff area sits at a separate address from the public lookup.

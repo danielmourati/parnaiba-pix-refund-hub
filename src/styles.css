@@ -90,28 +90,28 @@
   --card-foreground: oklch(0.22 0.04 265);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.22 0.04 265);
-  --primary: oklch(0.42 0.17 265);
+  /* #0035A6, azul oficial da Prefeitura de Parnaíba */
+  --primary: oklch(0.3880 0.1874 262.54);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.94 0.02 255);
+  --secondary: oklch(0.95 0.025 262);
   --secondary-foreground: oklch(0.3 0.1 265);
   --muted: oklch(0.96 0.008 255);
   --muted-foreground: oklch(0.48 0.03 260);
-  --accent: oklch(0.94 0.02 255);
+  --accent: oklch(0.95 0.025 262);
   --accent-foreground: oklch(0.3 0.1 265);
   --destructive: oklch(0.55 0.22 27);
   --destructive-foreground: oklch(0.985 0.003 248);
   --border: oklch(0.9 0.015 255);
   --input: oklch(0.86 0.02 255);
-  --ring: oklch(0.42 0.17 265);
-  --brand-deep: oklch(0.27 0.11 266);
+  --ring: oklch(0.3880 0.1874 262.54);
+  --brand-deep: oklch(0.2972 0.1436 262.54);
   --brand-deep-foreground: oklch(0.98 0.005 250);
-  --gold: oklch(0.84 0.15 88);
+  --gold: oklch(0.9011 0.1825 97.97);
   --gold-foreground: oklch(0.28 0.06 80);
   --success: oklch(0.5 0.13 155);
   --success-foreground: oklch(0.99 0.01 155);
   --success-soft: oklch(0.95 0.04 155);
   --warning-soft: oklch(0.96 0.06 90);
-  --gradient-hero: linear-gradient(135deg, var(--brand-deep), var(--primary));
   --shadow-card: 0 18px 40px -18px color-mix(in oklab, var(--brand-deep) 45%, transparent);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -174,8 +174,4 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
   }
-}
-
-@utility bg-hero {
-  background-image: var(--gradient-hero);
 }

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   checkCodeUsable,
+  formatCelular,
   isValidCpf,
   mapHeaders,
-  maskEmail,
+  maskCelular,
+  normalizeCelular,
   maskName,
   parseImportRow,
   parseValorToCentavos,
@@ -25,9 +27,24 @@ describe("CPF", () => {
 });
 
 describe("dados ocultos na busca", () => {
-  it("oculta nome e e-mail como no exemplo do plano", () => {
+  it("oculta nome e celular como no exemplo do plano", () => {
     expect(maskName("Maria Souza")).toBe("Ma*** So***");
-    expect(maskEmail("maria.souza@gmail.com")).toBe("ma***@gmail.com");
+    expect(maskCelular("5586999990012")).toBe("(86) 9****-**12");
+    expect(maskCelular(null)).toBe("não informado");
+  });
+});
+
+describe("celular do cadastro (WhatsApp)", () => {
+  it("aceita celular com DDD, com ou sem 55 e pontuação", () => {
+    expect(normalizeCelular("(86) 99999-0012")).toBe("5586999990012");
+    expect(normalizeCelular("+55 86 99999 0012")).toBe("5586999990012");
+    expect(normalizeCelular("86999990012")).toBe("5586999990012");
+    expect(formatCelular("5586999990012")).toBe("(86) 99999-0012");
+  });
+  it("recusa número sem DDD, fixo ou incompleto", () => {
+    expect(normalizeCelular("99999-0012")).toBeNull();
+    expect(normalizeCelular("(86) 3322-0012")).toBeNull();
+    expect(normalizeCelular("")).toBeNull();
   });
 });
 
@@ -82,20 +99,29 @@ describe("planilha de candidatos", () => {
     expect(parseValorToCentavos("abc")).toBeNull();
   });
   it("reconhece colunas com acento e nomes alternativos", () => {
-    const { fields, missing } = mapHeaders(["Nome Completo", "CPF", "Nº de Inscrição", "E-mail", "Cargo", "Valor"]);
-    expect(fields).toEqual(["nome", "cpf", "matricula", "email", "cargo", "valor"]);
+    const { fields, missing } = mapHeaders(["Nome Completo", "CPF", "Nº de Inscrição", "WhatsApp", "E-mail", "Cargo", "Valor"]);
+    expect(fields).toEqual(["nome", "cpf", "matricula", "celular", "email", "cargo", "valor"]);
     expect(missing).toEqual([]);
-    expect(mapHeaders(["nome", "cpf"]).missing).toEqual(["matricula", "email", "valor"]);
+    expect(mapHeaders(["nome", "cpf", "email"]).missing).toEqual(["matricula", "celular", "valor"]);
   });
   it("aponta linhas com problema", () => {
-    const bad = parseImportRow({ nome: "Maria", cpf: "123", matricula: "1", email: "", valor: "" });
-    expect(bad).toEqual({ ok: false, errors: ["CPF inválido", "e-mail vazio", "valor ausente ou inválido"] });
+    const bad = parseImportRow({ nome: "Maria", cpf: "123", matricula: "1", celular: "", valor: "" });
+    expect(bad).toEqual({ ok: false, errors: ["CPF inválido", "celular vazio", "valor ausente ou inválido"] });
+    const fixo = parseImportRow({ nome: "Maria", cpf: CPF, matricula: "1", celular: "8633220012", valor: 60 });
+    expect(fixo).toEqual({ ok: false, errors: ["celular inválido"] });
   });
-  it("recupera zeros à esquerda do CPF vindo do Excel", () => {
-    const ok = parseImportRow({ nome: "João Teste", cpf: 1234567890, matricula: 77, email: "J@x.com", valor: 60 });
+  it("exige o celular e aceita planilha sem e-mail", () => {
+    const ok = parseImportRow({ nome: "Maria Souza", cpf: CPF, matricula: "1", celular: 86999990012, valor: "60,00" });
     expect(ok).toEqual({
       ok: true,
-      row: { cpf: "01234567890", matricula: "77", nome: "João Teste", email: "j@x.com", cargo: null, valor_centavos: 6000 },
+      row: { cpf: CPF, matricula: "1", nome: "Maria Souza", celular: "5586999990012", email: "", cargo: null, valor_centavos: 6000 },
+    });
+  });
+  it("recupera zeros à esquerda do CPF vindo do Excel", () => {
+    const ok = parseImportRow({ nome: "João Teste", cpf: 1234567890, matricula: 77, celular: "(86) 98888-7766", email: "J@x.com", valor: 60 });
+    expect(ok).toEqual({
+      ok: true,
+      row: { cpf: "01234567890", matricula: "77", nome: "João Teste", celular: "5586988887766", email: "j@x.com", cargo: null, valor_centavos: 6000 },
     });
   });
 });

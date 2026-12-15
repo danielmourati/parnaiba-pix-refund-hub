@@ -2,12 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin, claimInvite, isAdmin, one } from "./admin.server";
-import { sendRefundEmail } from "./refund-email.server";
+import { sendRefundMessage } from "./refund-message.server";
 import { isValidCpf, isValidEmail, maskPixKey } from "./validation";
 
 const PAGE_SIZE = 50;
 const REQUEST_SELECT =
-  "id, protocolo, status, pix_key_type, pix_key, requested_at, paid_at, candidates!inner(nome, cpf, matricula, email, valor_centavos)";
+  "id, protocolo, status, pix_key_type, pix_key, requested_at, paid_at, candidates!inner(nome, cpf, matricula, celular, valor_centavos)";
 
 export type AdminRequestRow = {
   id: string;
@@ -20,11 +20,11 @@ export type AdminRequestRow = {
   nome: string;
   cpf: string;
   matricula: string;
-  email: string;
+  celular: string | null;
   valorCentavos: number;
 };
 
-type RawCandidate = { nome: string; cpf: string; matricula: string; email: string; valor_centavos: number };
+type RawCandidate = { nome: string; cpf: string; matricula: string; celular: string | null; valor_centavos: number };
 type RawRequest = {
   id: string;
   protocolo: string;
@@ -49,7 +49,7 @@ function toRow(r: RawRequest): AdminRequestRow {
     nome: c?.nome ?? "",
     cpf: c?.cpf ?? "",
     matricula: c?.matricula ?? "",
-    email: c?.email ?? "",
+    celular: c?.celular ?? null,
     valorCentavos: c?.valor_centavos ?? 0,
   };
 }
@@ -166,25 +166,24 @@ export const markPaid = createServerFn({ method: "POST" })
       .select(REQUEST_SELECT);
     if (error) throw new Error("Falha ao marcar como pago");
     const updated = (rows as RawRequest[]).map(toRow);
-    let emailsSent = 0;
+    let messagesSent = 0;
     for (const r of updated) {
       try {
-        const res = await sendRefundEmail({
+        const res = await sendRefundMessage({
           kind: "pagamento",
-          to: r.email,
+          to: r.celular,
           nome: r.nome,
           protocolo: r.protocolo,
           pixMasked: maskPixKey(r.pixKey),
           valorCentavos: r.valorCentavos,
           paidAt: data.paidAt,
-          eventId: r.id,
         });
-        if (res.sent) emailsSent++;
+        if (res.sent) messagesSent++;
       } catch (e) {
         console.error("[refund] falha ao enviar aviso de pagamento", e);
       }
     }
-    return { updated: updated.length, emailsSent };
+    return { updated: updated.length, messagesSent };
   });
 
 // ---------- Planilha ----------
@@ -193,7 +192,12 @@ const rowSchema = z.object({
   cpf: z.string().regex(/^\d{11}$/).refine(isValidCpf),
   matricula: z.string().trim().min(1).max(40),
   nome: z.string().trim().min(3).max(200),
-  email: z.string().trim().toLowerCase().refine(isValidEmail),
+  celular: z.string().regex(/^55\d{11}$/),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .refine((v) => v === "" || isValidEmail(v)),
   cargo: z.string().max(200).nullable(),
   valor_centavos: z.number().int().positive().max(100_000_000),
 });

@@ -11,7 +11,7 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { importChunk, listImports, startImport } from "@/lib/refund/admin.functions";
 import { TEMPLATE_CSV, downloadBlob, parseCandidatesFile, type ParsedFile } from "@/lib/refund/parse-file";
-import { formatBRL, formatCpf } from "@/lib/refund/validation";
+import { formatBRL, formatCelular, formatCpf } from "@/lib/refund/validation";
 
 export const Route = createFileRoute("/_authenticated/admin/candidatos")({
   component: Candidatos,
@@ -85,7 +85,7 @@ function Candidatos() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Candidatos</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Envie a planilha com os candidatos aptos a receber. Colunas: nome, cpf, matricula, email, cargo (opcional) e
+          Envie a planilha com os candidatos aptos a receber. Colunas: nome, cpf, matricula, celular (WhatsApp com DDD), cargo (opcional), email (opcional) e
           valor. Reenviar atualiza quem já existe pelo CPF, sem apagar pedidos feitos.
         </p>
       </div>
@@ -169,7 +169,7 @@ function Candidatos() {
                         <TableHead>Nome</TableHead>
                         <TableHead>CPF</TableHead>
                         <TableHead>Matrícula</TableHead>
-                        <TableHead>E-mail</TableHead>
+                        <TableHead>Celular</TableHead>
                         <TableHead>Valor</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -179,7 +179,7 @@ function Candidatos() {
                           <TableCell>{r.nome}</TableCell>
                           <TableCell className="whitespace-nowrap">{formatCpf(r.cpf)}</TableCell>
                           <TableCell>{r.matricula}</TableCell>
-                          <TableCell>{r.email}</TableCell>
+                          <TableCell className="whitespace-nowrap">{formatCelular(r.celular)}</TableCell>
                           <TableCell className="whitespace-nowrap">{formatBRL(r.valor_centavos)}</TableCell>
                         </TableRow>
                       ))}
