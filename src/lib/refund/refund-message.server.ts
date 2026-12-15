@@ -1,8 +1,28 @@
-// Ponto único de envio das mensagens do reembolso por WhatsApp.
-// O envio depende da ligação com a Evolution API (servidor, instância e chave);
-// enquanto ela não estiver configurada, nada é enviado e quem chama recebe { sent: false }.
-import { CODE_TTL_MINUTES, formatBRL, formatDateBR } from "./validation";
+// Ponto único de envio das mensagens do reembolso por WhatsApp via Evolution API.
+// Requer EVOLUTION_API_URL, EVOLUTION_INSTANCE e EVOLUTION_API_KEY no servidor;
+// se não estiverem configuradas, nada é enviado e quem chama recebe { sent: false }.
+import { CODE_TTL_MINUTES, formatBRL, formatDateBR, normalizeCelular } from "./validation";
 import { SITE } from "@/lib/site-config";
+
+const EVOLUTION_TIMEOUT_MS = 10_000;
+
+type EvolutionConfig = {
+  url: string;
+  instance: string;
+  apiKey: string;
+};
+
+function getEvolutionConfig(): EvolutionConfig | null {
+  const rawUrl = process.env["EVOLUTION_API_URL"]?.trim();
+  const instance = process.env["EVOLUTION_INSTANCE"]?.trim();
+  const apiKey = process.env["EVOLUTION_API_KEY"]?.trim();
+  if (!rawUrl || !instance || !apiKey) return null;
+  return {
+    url: rawUrl.replace(/\/+$/, ""),
+    instance,
+    apiKey,
+  };
+}
 
 type Base = { to: string | null; nome: string; valorCentavos: number };
 export type RefundMessage =
@@ -55,7 +75,53 @@ export function buildRefundMessage(m: RefundMessage): string {
 
 export async function sendRefundMessage(message: RefundMessage): Promise<{ sent: boolean }> {
   if (!message.to) return { sent: false };
-  buildRefundMessage(message);
-  console.warn(`[refund-message] envio por WhatsApp não configurado; "${message.kind}" não enviado`);
-  return { sent: false };
+
+  const number = normalizeCelular(message.to);
+  if (!number) {
+    console.warn(`[refund-message] número de destino inválido para "${message.kind}"`);
+    return { sent: false };
+  }
+
+  const config = getEvolutionConfig();
+  if (!config) {
+    console.warn(`[refund-message] Evolution API não configurada; "${message.kind}" não enviado`);
+    return { sent: false };
+  }
+
+  const text = buildRefundMessage(message);
+  const endpoint = `${config.url}/message/sendText/${encodeURIComponent(config.instance)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), EVOLUTION_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: config.apiKey,
+      },
+      body: JSON.stringify({ number, text }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => "")).slice(0, 300);
+      console.error("[refund-message] Evolution API retornou erro", {
+        kind: message.kind,
+        status: response.status,
+        detail,
+      });
+      return { sent: false };
+    }
+
+    return { sent: true };
+  } catch (error) {
+    console.error("[refund-message] falha ao enviar mensagem via Evolution API", {
+      kind: message.kind,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { sent: false };
+  } finally {
+    clearTimeout(timer);
+  }
 }
