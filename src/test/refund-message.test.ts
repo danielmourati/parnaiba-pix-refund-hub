@@ -99,7 +99,9 @@ describe("mensagens WhatsApp via Evolution API", () => {
     vi.stubEnv("EVOLUTION_INSTANCE", "seduc-otp");
     vi.stubEnv("EVOLUTION_API_KEY", "test-key");
 
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ key: {} }), { status: 201 }));
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ key: {} }), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
 
     const payload = {
