@@ -1,0 +1,318 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { assertAdmin, claimInvite, isAdmin, one } from "./admin.server";
+import { sendRefundEmail } from "./refund-email.server";
+import { isValidCpf, isValidEmail, maskPixKey } from "./validation";
+
+const PAGE_SIZE = 50;
+const REQUEST_SELECT =
+  "id, protocolo, status, pix_key_type, pix_key, requested_at, paid_at, candidates!inner(nome, cpf, matricula, email, valor_centavos)";
+
+export type AdminRequestRow = {
+  id: string;
+  protocolo: string;
+  status: string;
+  pixKeyType: string;
+  pixKey: string;
+  requestedAt: string;
+  paidAt: string | null;
+  nome: string;
+  cpf: string;
+  matricula: string;
+  email: string;
+  valorCentavos: number;
+};
+
+type RawCandidate = { nome: string; cpf: string; matricula: string; email: string; valor_centavos: number };
+type RawRequest = {
+  id: string;
+  protocolo: string;
+  status: string;
+  pix_key_type: string;
+  pix_key: string;
+  requested_at: string;
+  paid_at: string | null;
+  candidates: RawCandidate | RawCandidate[] | null;
+};
+
+function toRow(r: RawRequest): AdminRequestRow {
+  const c = one(r.candidates);
+  return {
+    id: r.id,
+    protocolo: r.protocolo,
+    status: r.status,
+    pixKeyType: r.pix_key_type,
+    pixKey: r.pix_key,
+    requestedAt: r.requested_at,
+    paidAt: r.paid_at,
+    nome: c?.nome ?? "",
+    cpf: c?.cpf ?? "",
+    matricula: c?.matricula ?? "",
+    email: c?.email ?? "",
+    valorCentavos: c?.valor_centavos ?? 0,
+  };
+}
+
+const filterSchema = z.object({
+  status: z.enum(["todos", "solicitado", "pago"]).default("todos"),
+  search: z.string().trim().max(60).default(""),
+});
+
+function cleanSearch(s: string): string {
+  return s.replace(/[,()%*\\"']/g, " ").trim();
+}
+
+export const getAdminStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const rawEmail = (context.claims as Record<string, unknown>)["email"];
+    const email = typeof rawEmail === "string" ? rawEmail : "";
+    let admin = await isAdmin(context.supabase, context.userId);
+    if (!admin && email !== "") admin = await claimInvite(context.userId, email);
+    return { isAdmin: admin, email };
+  });
+
+export const getStats = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data, error } = await context.supabase.rpc("refund_stats");
+    if (error) throw new Error("Falha ao carregar os totais");
+    const s = one(data);
+    return {
+      candidatos: Number(s?.candidatos ?? 0),
+      candidatosValor: Number(s?.candidatos_valor ?? 0),
+      pedidos: Number(s?.pedidos ?? 0),
+      pedidosValor: Number(s?.pedidos_valor ?? 0),
+      pagos: Number(s?.pagos ?? 0),
+      pagosValor: Number(s?.pagos_valor ?? 0),
+    };
+  });
+
+export const listRequests = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => filterSchema.extend({ page: z.number().int().min(1).max(10_000).default(1) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    let q = context.supabase.from("refund_requests").select(REQUEST_SELECT, { count: "exact" });
+    if (data.status !== "todos") q = q.eq("status", data.status);
+    const term = cleanSearch(data.search);
+    if (term !== "") {
+      q = q.or(`nome.ilike.%${term}%,cpf.ilike.%${term}%,matricula.ilike.%${term}%`, {
+        referencedTable: "candidates",
+      });
+    }
+    const from = (data.page - 1) * PAGE_SIZE;
+    const { data: rows, count, error } = await q
+      .order("requested_at", { ascending: false })
+      .order("id")
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error("Falha ao carregar os pedidos");
+    return { rows: (rows as RawRequest[]).map(toRow), total: count ?? 0, pageSize: PAGE_SIZE };
+  });
+
+export const exportRequests = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => filterSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const term = cleanSearch(data.search);
+    const all: AdminRequestRow[] = [];
+    const step = 500;
+    for (let from = 0; from < 200_000; from += step) {
+      let q = context.supabase.from("refund_requests").select(REQUEST_SELECT);
+      if (data.status !== "todos") q = q.eq("status", data.status);
+      if (term !== "") {
+        q = q.or(`nome.ilike.%${term}%,cpf.ilike.%${term}%,matricula.ilike.%${term}%`, {
+          referencedTable: "candidates",
+        });
+      }
+      const { data: rows, error } = await q.order("requested_at").order("id").range(from, from + step - 1);
+      if (error) throw new Error("Falha ao exportar os pedidos");
+      const page = rows as RawRequest[];
+      all.push(...page.map(toRow));
+      if (page.length === 0) break;
+      if (page.length < step) {
+        // Uma página curta pode ser o limite do servidor; confirma com a próxima leitura.
+        from = from - step + page.length;
+      }
+    }
+    return { rows: all };
+  });
+
+export const markPaid = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z
+      .object({
+        ids: z.array(z.string().uuid()).min(1).max(500),
+        paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: rows, error } = await context.supabase
+      .from("refund_requests")
+      .update({
+        status: "pago",
+        paid_at: data.paidAt,
+        paid_by: context.userId,
+        updated_at: new Date().toISOString(),
+      })
+      .in("id", data.ids)
+      .eq("status", "solicitado")
+      .select(REQUEST_SELECT);
+    if (error) throw new Error("Falha ao marcar como pago");
+    const updated = (rows as RawRequest[]).map(toRow);
+    let emailsSent = 0;
+    for (const r of updated) {
+      try {
+        const res = await sendRefundEmail({
+          kind: "pagamento",
+          to: r.email,
+          nome: r.nome,
+          protocolo: r.protocolo,
+          pixMasked: maskPixKey(r.pixKey),
+          valorCentavos: r.valorCentavos,
+          paidAt: data.paidAt,
+          eventId: r.id,
+        });
+        if (res.sent) emailsSent++;
+      } catch (e) {
+        console.error("[refund] falha ao enviar aviso de pagamento", e);
+      }
+    }
+    return { updated: updated.length, emailsSent };
+  });
+
+// ---------- Planilha ----------
+
+const rowSchema = z.object({
+  cpf: z.string().regex(/^\d{11}$/).refine(isValidCpf),
+  matricula: z.string().trim().min(1).max(40),
+  nome: z.string().trim().min(3).max(200),
+  email: z.string().trim().toLowerCase().refine(isValidEmail),
+  cargo: z.string().max(200).nullable(),
+  valor_centavos: z.number().int().positive().max(100_000_000),
+});
+
+export const startImport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z
+      .object({
+        fileName: z.string().trim().min(1).max(200),
+        totalRows: z.number().int().min(0).max(1_000_000),
+        rejected: z.number().int().min(0).max(1_000_000),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: row, error } = await context.supabase
+      .from("imports")
+      .insert({
+        file_name: data.fileName,
+        total_rows: data.totalRows,
+        rejected: data.rejected,
+        uploaded_by: context.userId,
+      })
+      .select("id")
+      .single();
+    if (error || !row) throw new Error("Falha ao registrar o envio");
+    return { importId: row.id };
+  });
+
+export const importChunk = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    z.object({ importId: z.string().uuid(), rows: z.array(rowSchema).min(1).max(500) }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const cpfs = data.rows.map((r) => r.cpf);
+    const { data: existing, error: exErr } = await context.supabase
+      .from("candidates")
+      .select("cpf")
+      .in("cpf", cpfs);
+    if (exErr) throw new Error("Falha ao conferir candidatos existentes");
+    const updated = existing.length;
+    const now = new Date().toISOString();
+    const { error } = await context.supabase
+      .from("candidates")
+      .upsert(
+        data.rows.map((r) => ({ ...r, import_id: data.importId, updated_at: now })),
+        { onConflict: "cpf" },
+      );
+    if (error) {
+      const dup = error.code === "23505";
+      return {
+        ok: false as const,
+        error: dup
+          ? "Há matrícula neste lote que já pertence a outro CPF cadastrado. Corrija a planilha e envie de novo."
+          : "Não foi possível gravar este lote.",
+      };
+    }
+    const inserted = data.rows.length - updated;
+    const { data: imp } = await context.supabase
+      .from("imports")
+      .select("inserted, updated")
+      .eq("id", data.importId)
+      .single();
+    await context.supabase
+      .from("imports")
+      .update({ inserted: (imp?.inserted ?? 0) + inserted, updated: (imp?.updated ?? 0) + updated })
+      .eq("id", data.importId);
+    return { ok: true as const, inserted, updated };
+  });
+
+export const listImports = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data, error } = await context.supabase
+      .from("imports")
+      .select("id, file_name, total_rows, inserted, updated, rejected, created_at")
+      .order("created_at", { ascending: false })
+      .limit(30);
+    if (error) throw new Error("Falha ao carregar o histórico");
+    return { imports: data };
+  });
+
+// ---------- Equipe ----------
+
+export const listInvites = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data, error } = await context.supabase
+      .from("admin_invites")
+      .select("id, email, created_at")
+      .order("created_at");
+    if (error) throw new Error("Falha ao carregar a equipe");
+    return { invites: data };
+  });
+
+export const addInvite = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ email: z.string().trim().toLowerCase().refine(isValidEmail) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { error } = await context.supabase
+      .from("admin_invites")
+      .insert({ email: data.email, invited_by: context.userId });
+    if (error && error.code !== "23505") throw new Error("Falha ao convidar");
+    return { ok: true };
+  });
+
+export const removeInvite = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { error } = await context.supabase.from("admin_invites").delete().eq("id", data.id);
+    if (error) throw new Error("Falha ao remover o convite");
+    return { ok: true };
+  });
