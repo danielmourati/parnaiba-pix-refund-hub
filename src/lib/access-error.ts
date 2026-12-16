@@ -16,11 +16,11 @@ export function describeAccessError(error: unknown, pageOrigin: string): AccessE
       detail,
     };
   }
-  if (/Missing Supabase environment|SUPABASE_URL|SUPABASE_PUBLISHABLE_KEY/i.test(raw)) {
+  const missing = /Missing Supabase environment variable\(s\): ([A-Z_, ]+)/.exec(raw)?.[1]?.trim();
+  if (missing) {
     return {
       kind: "server-config",
-      explanation:
-        "O servidor está sem as variáveis SUPABASE_URL e SUPABASE_PUBLISHABLE_KEY no ambiente de execução. Defina-as com os mesmos valores de VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY e reinicie a aplicação.",
+      explanation: `Falta configuração no ambiente de execução do servidor: ${missing}. As variáveis VITE_* só valem na compilação; defina também as do servidor e reinicie a aplicação.`,
       detail,
     };
   }

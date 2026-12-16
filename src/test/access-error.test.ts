@@ -12,7 +12,9 @@ describe("Staff access check failure causes", () => {
   });
 
   it("recognises missing server settings, rejected sessions and network failures", () => {
-    expect(describeAccessError(new Error("Missing Supabase environment variable(s): SUPABASE_URL"), page).kind).toBe("server-config");
+    const config = describeAccessError(new Error("Missing Supabase environment variable(s): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. Connect"), page);
+    expect(config.kind).toBe("server-config");
+    expect(config.explanation).toContain("SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY");
     expect(describeAccessError(new Error("Unauthorized: Invalid token"), page).kind).toBe("session");
     expect(describeAccessError(new TypeError("Failed to fetch"), page).kind).toBe("network");
     expect(describeAccessError(new Error("<html>502 Bad Gateway</html>"), page).kind).toBe("unknown");
