@@ -73,6 +73,27 @@ describe("OTP bridge endpoint", () => {
     expect(rollbackVerificationCode).toHaveBeenCalledWith(codeId);
   });
 
+  it("forwards deferred WhatsApp delivery for both code requests and PIX submissions", async () => {
+    await post(
+      { operation: "requestCode", data: { query: "52998224725" }, deferWhatsApp: true },
+      `Bearer ${SECRET}`,
+    );
+    expect(ops.requestCode).toHaveBeenCalledWith(
+      { query: "52998224725" },
+      { deferWhatsApp: true },
+    );
+
+    const data = {
+      query: "52998224725",
+      token: "a".repeat(64),
+      pixKeyType: "email",
+      pixKey: "candidato@example.org",
+      declaracao: true,
+    };
+    await post({ operation: "submitPix", data, deferWhatsApp: true }, `Bearer ${SECRET}`);
+    expect(ops.submitPix).toHaveBeenCalledWith(data, { deferWhatsApp: true });
+  });
+
   it("rejects unknown operations and malformed input", async () => {
     const auth = `Bearer ${SECRET}`;
     expect((await post({ operation: "deleteAll", data: {} }, auth)).status).toBe(400);
