@@ -48,14 +48,18 @@ async function searchCandidate(data: QueryData) {
   const matches = await findCandidates(data.query, data.edital);
   if (matches.length === 0) return { found: false as const, multiple: false as const };
   if (matches.length > 1) {
+    const sorted = [...matches].sort(
+      (a, b) => a.edital.localeCompare(b.edital) || a.matricula.localeCompare(b.matricula),
+    );
     return {
       found: false as const,
       multiple: true as const,
-      choices: matches.map((c) => ({
+      choices: sorted.map((c) => ({
         edital: c.edital,
         matricula: c.matricula,
         nome: maskName(c.nome),
         cargo: c.cargo,
+        isExempt: isIsencaoDeferida(c.status_isencao),
       })),
     };
   }

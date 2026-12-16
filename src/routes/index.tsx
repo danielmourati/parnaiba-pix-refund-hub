@@ -24,9 +24,17 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { searchCandidate } from "@/lib/refund/refund.functions";
 import { SITE } from "@/lib/site-config";
 
@@ -106,10 +114,18 @@ type CandidateChoice = {
   matricula: string;
   nome: string;
   cargo: string | null;
+  isExempt: boolean;
 };
+
+const EDITAL_OPTIONS = [
+  { value: "todos", label: "Todos os seletivos (SEDUC e SEDESC)" },
+  { value: "001/2026 (SEDUC)", label: "001/2026 (SEDUC)" },
+  { value: "002/2026 (SEDESC)", label: "002/2026 (SEDESC)" },
+] as const;
 
 function Index() {
   const [query, setQuery] = useState("");
+  const [selectedEdital, setSelectedEdital] = useState<string>("todos");
   const [searched, setSearched] = useState("");
   const [hit, setHit] = useState<SearchHit | null>(null);
   const [choices, setChoices] = useState<CandidateChoice[]>([]);
@@ -157,7 +173,7 @@ function Index() {
     e.preventDefault();
     const q = query.trim();
     if (q === "") return;
-    runSearch(q);
+    runSearch(q, selectedEdital === "todos" ? undefined : selectedEdital);
   }
 
   return (
@@ -172,18 +188,35 @@ function Index() {
           <p className="mt-1 text-sm text-muted-foreground">
             Use o CPF, o documento RG ou o número de inscrição informado no seletivo.
           </p>
-          <div className="mt-6 space-y-2">
-            <Label htmlFor="consulta">CPF, RG ou número de inscrição</Label>
-            <Input
-              id="consulta"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="CPF, RG ou nº de inscrição"
-              inputMode="text"
-              autoComplete="off"
-              maxLength={60}
-              className="h-12 text-base"
-            />
+          <div className="mt-6 space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="edital-filtro">Seletivo / Edital</Label>
+              <Select value={selectedEdital} onValueChange={setSelectedEdital}>
+                <SelectTrigger id="edital-filtro" className="h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {EDITAL_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="consulta">CPF, RG ou número de inscrição</Label>
+              <Input
+                id="consulta"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="CPF, RG ou nº de inscrição"
+                inputMode="text"
+                autoComplete="off"
+                maxLength={60}
+                className="h-12 text-base"
+              />
+            </div>
           </div>
           <Button
             type="submit"
@@ -198,27 +231,44 @@ function Index() {
             <div className="mt-4 space-y-2 rounded-lg border bg-card p-4">
               <p className="text-sm font-semibold">Mais de uma inscrição encontrada</p>
               <p className="text-xs text-muted-foreground">
-                Selecione o edital correspondente à sua inscrição para continuar:
+                Selecione a inscrição correspondente ao seu seletivo para continuar:
               </p>
               <div className="space-y-2 pt-1">
-                {choices.map((c) => (
-                  <Button
-                    key={`${c.edital}-${c.matricula}`}
-                    type="button"
-                    variant="outline"
-                    className="h-auto w-full flex-col items-start gap-0.5 py-2.5 text-left"
-                    disabled={search.isPending}
-                    onClick={() => runSearch(searched, c.edital)}
-                  >
-                    <span className="font-semibold">
-                      {c.edital || "Edital"} · Inscrição {c.matricula}
-                    </span>
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {c.nome}
-                      {c.cargo ? ` — ${c.cargo}` : ""}
-                    </span>
-                  </Button>
-                ))}
+                {choices.map((c) => {
+                  const tag = c.edital.toUpperCase().includes("SEDUC")
+                    ? "SEDUC"
+                    : c.edital.toUpperCase().includes("SEDESC")
+                      ? "SEDESC"
+                      : null;
+                  return (
+                    <Button
+                      key={`${c.edital}-${c.matricula}`}
+                      type="button"
+                      variant="outline"
+                      className="h-auto w-full min-w-0 flex-col items-start gap-1 p-3 text-left whitespace-normal"
+                      disabled={search.isPending}
+                      onClick={() => runSearch(c.matricula, c.edital)}
+                    >
+                      <span className="flex w-full flex-wrap items-center gap-1.5 font-semibold">
+                        {tag && (
+                          <Badge variant={tag === "SEDUC" ? "default" : "secondary"}>{tag}</Badge>
+                        )}
+                        <span className="break-words">
+                          {c.edital || "Edital"} · Inscrição {c.matricula}
+                        </span>
+                        {c.isExempt && (
+                          <Badge variant="outline" className="text-[11px] font-normal">
+                            Isento
+                          </Badge>
+                        )}
+                      </span>
+                      <span className="w-full text-xs leading-snug font-normal break-words text-muted-foreground">
+                        {c.nome}
+                        {c.cargo ? ` — ${c.cargo}` : ""}
+                      </span>
+                    </Button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -348,6 +398,7 @@ function Index() {
           onChanged={() => search.mutate({ query: searched, edital: hit.edital })}
           onNewSearch={() => {
             setQuery("");
+            setSelectedEdital("todos");
             setSearched("");
             setHit(null);
             setChoices([]);
