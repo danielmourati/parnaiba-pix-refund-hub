@@ -56,6 +56,7 @@ export type SearchHit = {
   eligibleForRefund: boolean;
   isento: boolean;
   celular: string;
+  celularSecundario?: string | null;
   valorCentavos: number | null;
   status: "sem_pedido" | "solicitado" | "pago";
   protocolo: string | null;
@@ -121,6 +122,8 @@ export function RefundDialog({
 }) {
   const [step, setStep] = useState<Step>("result");
   const [notice, setNotice] = useState<string | null>(null);
+  const [sentCelular, setSentCelular] = useState<string | null>(null);
+  const [usedFallback, setUsedFallback] = useState(false);
   const [code, setCode] = useState("");
   const [cooldown, setCooldown] = useState(0);
   const [verified, setVerified] = useState<Verified | null>(null);
@@ -147,15 +150,27 @@ export function RefundDialog({
       setNotice(null);
       if (res.ok) {
         setCode("");
+        setSentCelular(res.celular);
+        setUsedFallback(Boolean(res.usedFallback));
         setCooldown(RESEND_COOLDOWN_SECONDS);
         setStep("code");
-        toast.success(`Código enviado para o WhatsApp ${res.celular}`);
+        toast.success(
+          res.usedFallback
+            ? `Número principal sem WhatsApp. Código enviado para o número secundário ${res.celular}`
+            : `Código enviado para o WhatsApp ${res.celular}`,
+        );
         return;
       }
       if (res.reason === "cooldown") {
         setCooldown(res.retryInSeconds);
         setNotice(
           `Um código já foi enviado. Aguarde ${res.retryInSeconds} segundos para pedir outro.`,
+        );
+      } else if (res.reason === "not_whatsapp") {
+        setNotice(
+          res.triedFallback
+            ? "Nenhum dos números cadastrados na sua inscrição possui WhatsApp ativo. Procure o atendimento da prefeitura para atualizar seu contato."
+            : "O número cadastrado na sua inscrição não possui WhatsApp ativo. Procure o atendimento da prefeitura para atualizar seu contato.",
         );
       } else if (res.reason === "whatsapp_unavailable") {
         setNotice(
@@ -282,6 +297,9 @@ export function RefundDialog({
                 <Row label="Documento RG" value={hit.documentoRg} />
               )}
               {!hit.isExempt && <Row label="WhatsApp do cadastro" value={hit.celular} />}
+              {!hit.isExempt && hit.celularSecundario && (
+                <Row label="Contato secundário" value={hit.celularSecundario} />
+              )}
               {hit.statusIsencao && <Row label="Isenção" value={hit.statusIsencao} />}
               <Row
                 label="Valor a devolver"
@@ -393,10 +411,18 @@ export function RefundDialog({
                 <MessageCircle className="h-5 w-5 text-primary" /> Digite o código
               </DialogTitle>
               <DialogDescription>
-                Informe o código de 6 dígitos enviado para o WhatsApp {hit.celular}. Ele vale por 15
-                minutos.
+                Informe o código de 6 dígitos enviado para o WhatsApp {sentCelular ?? hit.celular}.
+                Ele vale por 15 minutos.
               </DialogDescription>
             </DialogHeader>
+            {usedFallback && sentCelular && (
+              <Alert className="bg-warning-soft">
+                <AlertDescription>
+                  O número principal não possui WhatsApp ativo. O código foi enviado para o número
+                  secundário cadastrado ({sentCelular}).
+                </AlertDescription>
+              </Alert>
+            )}
             <form
               className="space-y-4"
               onSubmit={(e) => {

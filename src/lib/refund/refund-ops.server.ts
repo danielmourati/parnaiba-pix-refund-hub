@@ -11,8 +11,9 @@ import {
 } from "./refund.server";
 import { listRuntimeEnvKeys, readServerEnv, readServerEnvMap } from "@/lib/server-env";
 import {
+  collectNormalizedPhones,
   isEvolutionConfigured,
-  sendRefundMessage,
+  sendRefundMessageWithFallback,
   type RefundMessage,
 } from "./refund-message.server";
 import {
@@ -71,6 +72,7 @@ async function searchCandidate(data: QueryData) {
       ? "pago"
       : "solicitado";
   const isExempt = isIsencaoDeferida(candidate.status_isencao);
+  const phones = collectNormalizedPhones([candidate.celular, candidate.celular_secundario]);
   return {
     found: true as const,
     edital: candidate.edital,
@@ -83,7 +85,8 @@ async function searchCandidate(data: QueryData) {
     isExempt,
     eligibleForRefund: !isExempt,
     isento: isExempt,
-    celular: maskCelular(candidate.celular),
+    celular: maskCelular(phones[0] ?? candidate.celular ?? candidate.celular_secundario),
+    celularSecundario: phones[1] ? maskCelular(phones[1]) : null,
     valorCentavos: candidate.valor_centavos,
     status,
     protocolo: request?.protocolo ?? null,
@@ -96,6 +99,7 @@ type OpOptions = { deferWhatsApp?: boolean };
 type PendingWhatsAppDelivery = {
   codeId?: string;
   message: RefundMessage;
+  fallbackTo?: string[];
 };
 
 async function requestCode(data: QueryData, opts?: OpOptions) {
@@ -106,7 +110,9 @@ async function requestCode(data: QueryData, opts?: OpOptions) {
   if (isIsencaoDeferida(candidate.status_isencao)) {
     return { ok: false as const, reason: "exempt" as const };
   }
-  if (!candidate.celular) return { ok: false as const, reason: "no_phone" as const };
+  const phoneTargets = collectNormalizedPhones([candidate.celular, candidate.celular_secundario]);
+  const [primaryPhone, ...fallbackPhones] = phoneTargets;
+  if (!primaryPhone) return { ok: false as const, reason: "no_phone" as const };
 
   const { data: last } = await supabaseAdmin
     .from("verification_codes")
@@ -140,7 +146,7 @@ async function requestCode(data: QueryData, opts?: OpOptions) {
 
   const message: RefundMessage = {
     kind: "codigo",
-    to: candidate.celular,
+    to: primaryPhone,
     nome: candidate.nome,
     code,
     valorCentavos: candidate.valor_centavos,
@@ -148,20 +154,33 @@ async function requestCode(data: QueryData, opts?: OpOptions) {
   if (opts?.deferWhatsApp) {
     return {
       ok: true as const,
-      celular: maskCelular(candidate.celular),
+      celular: maskCelular(primaryPhone),
+      usedFallback: false,
       validMinutes: CODE_TTL_MINUTES,
-      pendingMessage: { codeId: row.id, message } satisfies PendingWhatsAppDelivery,
+      pendingMessage: {
+        codeId: row.id,
+        message,
+        ...(fallbackPhones.length > 0 ? { fallbackTo: fallbackPhones } : {}),
+      } satisfies PendingWhatsAppDelivery,
     };
   }
 
-  const sent = await sendRefundMessage(message);
+  const sent = await sendRefundMessageWithFallback(message, fallbackPhones);
   if (!sent.sent) {
     await supabaseAdmin.from("verification_codes").delete().eq("id", row.id);
+    if (sent.reason === "not_whatsapp" || sent.reason === "invalid_number") {
+      return {
+        ok: false as const,
+        reason: "not_whatsapp" as const,
+        triedFallback: sent.triedCount > 1,
+      };
+    }
     return { ok: false as const, reason: "whatsapp_unavailable" as const };
   }
   return {
     ok: true as const,
-    celular: maskCelular(candidate.celular),
+    celular: maskCelular(sent.deliveredTo),
+    usedFallback: sent.usedFallback,
     validMinutes: CODE_TTL_MINUTES,
   };
 }
@@ -314,9 +333,11 @@ async function submitPix(data: z.infer<typeof submitPixInput>, opts?: OpOptions)
     .update({ session_expires_at: new Date().toISOString() })
     .eq("id", session.id);
 
+  const phoneTargets = collectNormalizedPhones([candidate.celular, candidate.celular_secundario]);
+  const [primaryPhone, ...fallbackPhones] = phoneTargets;
   const message: RefundMessage = {
     kind: "pedido",
-    to: candidate.celular,
+    to: primaryPhone ?? candidate.celular,
     nome: candidate.nome,
     protocolo,
     pixMasked: maskPixKey(pix.key),
@@ -328,12 +349,15 @@ async function submitPix(data: z.infer<typeof submitPixInput>, opts?: OpOptions)
       protocolo,
       valorCentavos: candidate.valor_centavos,
       pixMasked: maskPixKey(pix.key),
-      pendingMessage: { message } satisfies PendingWhatsAppDelivery,
+      pendingMessage: {
+        message,
+        ...(fallbackPhones.length > 0 ? { fallbackTo: fallbackPhones } : {}),
+      } satisfies PendingWhatsAppDelivery,
     };
   }
 
   try {
-    await sendRefundMessage(message);
+    await sendRefundMessageWithFallback(message, fallbackPhones);
   } catch (e) {
     console.error("[refund] falha ao enviar mensagem de pedido recebido", e);
   }
@@ -436,7 +460,7 @@ async function callBridge<K extends OpName>(
 
   const { pendingMessage: _discard, ...publicResult } = raw;
   if (operation === "requestCode") {
-    const sent = await sendRefundMessage(pending.message);
+    const sent = await sendRefundMessageWithFallback(pending.message, pending.fallbackTo);
     if (!sent.sent) {
       if (pending.codeId) {
         await postBridge(url, secret, {
@@ -444,14 +468,25 @@ async function callBridge<K extends OpName>(
           data: { codeId: pending.codeId },
         }).catch(() => {});
       }
+      if (sent.reason === "not_whatsapp" || sent.reason === "invalid_number") {
+        return {
+          ok: false,
+          reason: "not_whatsapp",
+          triedFallback: sent.triedCount > 1,
+        } as OpResult<K>;
+      }
       return { ok: false, reason: "whatsapp_unavailable" } as OpResult<K>;
     }
-    return publicResult as OpResult<K>;
+    return {
+      ...publicResult,
+      celular: maskCelular(sent.deliveredTo),
+      usedFallback: sent.usedFallback,
+    } as OpResult<K>;
   }
 
   if (operation === "submitPix") {
     try {
-      await sendRefundMessage(pending.message);
+      await sendRefundMessageWithFallback(pending.message, pending.fallbackTo);
     } catch (e) {
       console.error("[refund] falha ao enviar mensagem de pedido recebido", e);
     }

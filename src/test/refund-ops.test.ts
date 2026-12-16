@@ -115,7 +115,12 @@ describe("Self-hosted runtime without SUPABASE_SERVICE_ROLE_KEY", () => {
 
     const result = await runRefundOp("requestCode", { query: "52998224725" });
 
-    expect(result).toEqual({ ok: true, celular: "(86) 9****-**12", validMinutes: 15 });
+    expect(result).toEqual({
+      ok: true,
+      celular: "(86) 9****-**12",
+      usedFallback: false,
+      validMinutes: 15,
+    });
     expect("pendingMessage" in result).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -180,6 +185,115 @@ describe("Self-hosted runtime without SUPABASE_SERVICE_ROLE_KEY", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     const [rollbackUrl, rollbackInit] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(rollbackUrl).toBe("https://bridge.example/api/public/otp-bridge");
+    expect(JSON.parse(String(rollbackInit.body))).toEqual({
+      operation: "rollbackCode",
+      data: { codeId },
+    });
+  });
+
+  it("falls back to secondary phone on the VPS when primary number is not on WhatsApp", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    vi.stubEnv("OTP_BRIDGE_SECRET", SECRET);
+    vi.stubEnv("OTP_BRIDGE_URL", "https://bridge.example/api/public/otp-bridge");
+    vi.stubEnv("EVOLUTION_API_URL", "http://127.0.0.1:8080");
+    vi.stubEnv("EVOLUTION_INSTANCE", "seduc-otp");
+    vi.stubEnv("EVOLUTION_API_KEY", "evo-key");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const codeId = "33333333-3333-4333-8333-333333333333";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            celular: "(86) 9****-**12",
+            usedFallback: false,
+            validMinutes: 15,
+            pendingMessage: {
+              codeId,
+              message: {
+                kind: "codigo",
+                to: "5586999990012",
+                nome: "Maria Souza",
+                code: "654321",
+                valorCentavos: 8500,
+              },
+              fallbackTo: ["5586988880099"],
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 400, response: { message: [{ exists: false }] } }), {
+          status: 400,
+        }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ key: {} }), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runRefundOp("requestCode", { query: "52998224725" });
+
+    expect(result).toEqual({
+      ok: true,
+      celular: "(86) 9****-**99",
+      usedFallback: true,
+      validMinutes: 15,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("rolls back the code and returns not_whatsapp when all registered numbers have no WhatsApp", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    vi.stubEnv("OTP_BRIDGE_SECRET", SECRET);
+    vi.stubEnv("OTP_BRIDGE_URL", "https://bridge.example/api/public/otp-bridge");
+    vi.stubEnv("EVOLUTION_API_URL", "http://127.0.0.1:8080");
+    vi.stubEnv("EVOLUTION_INSTANCE", "seduc-otp");
+    vi.stubEnv("EVOLUTION_API_KEY", "evo-key");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const codeId = "44444444-4444-4444-8444-444444444444";
+    const notWhatsapp = JSON.stringify({
+      status: 400,
+      response: { message: [{ exists: false }] },
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            celular: "(86) 9****-**12",
+            usedFallback: false,
+            validMinutes: 15,
+            pendingMessage: {
+              codeId,
+              message: {
+                kind: "codigo",
+                to: "5586999990012",
+                nome: "Maria Souza",
+                code: "654321",
+                valorCentavos: 8500,
+              },
+              fallbackTo: ["5586988880099"],
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(notWhatsapp, { status: 400 }))
+      .mockResolvedValueOnce(new Response(notWhatsapp, { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runRefundOp("requestCode", { query: "52998224725" });
+
+    expect(result).toEqual({ ok: false, reason: "not_whatsapp", triedFallback: true });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const [, rollbackInit] = fetchMock.mock.calls[3] as [string, RequestInit];
     expect(JSON.parse(String(rollbackInit.body))).toEqual({
       operation: "rollbackCode",
       data: { codeId },

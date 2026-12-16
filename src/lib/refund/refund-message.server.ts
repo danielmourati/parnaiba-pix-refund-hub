@@ -79,19 +79,79 @@ export function buildRefundMessage(m: RefundMessage): string {
   }
 }
 
-export async function sendRefundMessage(message: RefundMessage): Promise<{ sent: boolean }> {
-  if (!message.to) return { sent: false };
+export type SendMessageFailureReason =
+  "not_configured" | "invalid_number" | "not_whatsapp" | "unavailable";
+
+export type SendMessageResult =
+  { sent: true; number: string } | { sent: false; reason: SendMessageFailureReason };
+
+export type FallbackSendResult =
+  | { sent: true; deliveredTo: string; usedFallback: boolean }
+  | { sent: false; reason: SendMessageFailureReason; triedCount: number };
+
+function hasExistsFalse(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((item) => hasExistsFalse(item));
+  const record = value as Record<string, unknown>;
+  if (record["exists"] === false) return true;
+  return Object.values(record).some((v) => hasExistsFalse(v));
+}
+
+export function classifyEvolutionFailure(
+  status: number,
+  detail: string,
+): "not_whatsapp" | "unavailable" {
+  if (status !== 400 && status !== 404 && status !== 422) return "unavailable";
+  try {
+    const parsed: unknown = JSON.parse(detail);
+    if (hasExistsFalse(parsed)) return "not_whatsapp";
+  } catch {
+    // Resposta não-JSON; segue para verificação textual.
+  }
+  const lower = detail.toLowerCase();
+  if (
+    lower.includes('"exists":false') ||
+    lower.includes('"exists": false') ||
+    lower.includes("not on whatsapp") ||
+    lower.includes("not registered") ||
+    lower.includes("number not exists") ||
+    lower.includes("invalid jid") ||
+    lower.includes("número não existe") ||
+    lower.includes("numero nao existe") ||
+    lower.includes("não possui whatsapp") ||
+    lower.includes("nao possui whatsapp")
+  ) {
+    return "not_whatsapp";
+  }
+  return "unavailable";
+}
+
+export function collectNormalizedPhones(phones: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of phones) {
+    if (!raw) continue;
+    const normalized = normalizeCelular(raw);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    result.push(normalized);
+  }
+  return result;
+}
+
+export async function sendRefundMessage(message: RefundMessage): Promise<SendMessageResult> {
+  if (!message.to) return { sent: false, reason: "invalid_number" };
 
   const number = normalizeCelular(message.to);
   if (!number) {
     console.warn(`[refund-message] número de destino inválido para "${message.kind}"`);
-    return { sent: false };
+    return { sent: false, reason: "invalid_number" };
   }
 
   const config = getEvolutionConfig();
   if (!config) {
     console.warn(`[refund-message] Evolution API não configurada; "${message.kind}" não enviado`);
-    return { sent: false };
+    return { sent: false, reason: "not_configured" };
   }
 
   const text = buildRefundMessage(message);
@@ -111,23 +171,66 @@ export async function sendRefundMessage(message: RefundMessage): Promise<{ sent:
     });
 
     if (!response.ok) {
-      const detail = (await response.text().catch(() => "")).slice(0, 300);
+      const rawBody = await response.text().catch(() => "");
+      const reason = classifyEvolutionFailure(response.status, rawBody);
       console.error("[refund-message] Evolution API retornou erro", {
         kind: message.kind,
         status: response.status,
-        detail,
+        reason,
+        detail: rawBody.slice(0, 300),
       });
-      return { sent: false };
+      return { sent: false, reason };
     }
 
-    return { sent: true };
+    return { sent: true, number };
   } catch (error) {
     console.error("[refund-message] falha ao enviar mensagem via Evolution API", {
       kind: message.kind,
       error: error instanceof Error ? error.message : String(error),
     });
-    return { sent: false };
+    return { sent: false, reason: "unavailable" };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Envia a mensagem para o número principal e, caso não possua WhatsApp,
+ * tenta automaticamente os números secundários cadastrados na inscrição.
+ */
+export async function sendRefundMessageWithFallback(
+  message: RefundMessage,
+  fallbackNumbers: Array<string | null | undefined> = [],
+): Promise<FallbackSendResult> {
+  const targets = collectNormalizedPhones([message.to, ...fallbackNumbers]);
+  if (targets.length === 0) {
+    return { sent: false, reason: "invalid_number", triedCount: 0 };
+  }
+
+  let sawNotWhatsapp = false;
+  let lastReason: SendMessageFailureReason = "unavailable";
+
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i]!;
+    const res = await sendRefundMessage({ ...message, to: target });
+    if (res.sent) {
+      return { sent: true, deliveredTo: target, usedFallback: i > 0 };
+    }
+    lastReason = res.reason;
+    if (res.reason === "not_configured" || res.reason === "unavailable") {
+      return { sent: false, reason: res.reason, triedCount: i + 1 };
+    }
+    if (res.reason === "not_whatsapp") sawNotWhatsapp = true;
+    if (i + 1 < targets.length) {
+      console.warn(
+        `[refund-message] contato ${i + 1}/${targets.length} não possui WhatsApp (${res.reason}); tentando próximo número cadastrado`,
+      );
+    }
+  }
+
+  return {
+    sent: false,
+    reason: sawNotWhatsapp ? "not_whatsapp" : lastReason,
+    triedCount: targets.length,
+  };
 }

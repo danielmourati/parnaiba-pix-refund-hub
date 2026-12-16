@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildRefundMessage, sendRefundMessage } from "@/lib/refund/refund-message.server";
+import {
+  buildRefundMessage,
+  classifyEvolutionFailure,
+  sendRefundMessage,
+  sendRefundMessageWithFallback,
+} from "@/lib/refund/refund-message.server";
 
 describe("mensagens WhatsApp via Evolution API", () => {
   afterEach(() => {
@@ -59,7 +64,7 @@ describe("mensagens WhatsApp via Evolution API", () => {
         valorCentavos: 8500,
         code: "123456",
       }),
-    ).toEqual({ sent: false });
+    ).toEqual({ sent: false, reason: "invalid_number" });
 
     expect(
       await sendRefundMessage({
@@ -69,7 +74,7 @@ describe("mensagens WhatsApp via Evolution API", () => {
         valorCentavos: 8500,
         code: "123456",
       }),
-    ).toEqual({ sent: false });
+    ).toEqual({ sent: false, reason: "invalid_number" });
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -90,7 +95,7 @@ describe("mensagens WhatsApp via Evolution API", () => {
       code: "123456",
     });
 
-    expect(res).toEqual({ sent: false });
+    expect(res).toEqual({ sent: false, reason: "not_configured" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -114,7 +119,7 @@ describe("mensagens WhatsApp via Evolution API", () => {
 
     const res = await sendRefundMessage(payload);
 
-    expect(res).toEqual({ sent: true });
+    expect(res).toEqual({ sent: true, number: "5586999990012" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://127.0.0.1:8080/message/sendText/seduc-otp");
@@ -145,11 +150,108 @@ describe("mensagens WhatsApp via Evolution API", () => {
         valorCentavos: 8500,
         code: "123456",
       });
-      expect(res).toEqual({ sent: false });
+      expect(res).toEqual({ sent: false, reason: "unavailable" });
     }
   });
 
-  it("retorna { sent: false } quando fetch falha por erro de rede", async () => {
+  it("classifica resposta 400 com exists:false da Evolution API como not_whatsapp", async () => {
+    vi.stubEnv("EVOLUTION_API_URL", "http://127.0.0.1:8080");
+    vi.stubEnv("EVOLUTION_INSTANCE", "seduc-otp");
+    vi.stubEnv("EVOLUTION_API_KEY", "test-key");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const body = JSON.stringify({
+      status: 400,
+      error: "Bad Request",
+      response: {
+        message: [{ jid: "5586999990012@s.whatsapp.net", exists: false, number: "5586999990012" }],
+      },
+    });
+    expect(classifyEvolutionFailure(400, body)).toBe("not_whatsapp");
+    expect(classifyEvolutionFailure(401, body)).toBe("unavailable");
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status: 400 })));
+    const res = await sendRefundMessage({
+      kind: "codigo",
+      to: "5586999990012",
+      nome: "Maria",
+      valorCentavos: 8500,
+      code: "123456",
+    });
+    expect(res).toEqual({ sent: false, reason: "not_whatsapp" });
+  });
+
+  it("faz nova tentativa no número secundário quando o principal não possui WhatsApp", async () => {
+    vi.stubEnv("EVOLUTION_API_URL", "http://127.0.0.1:8080");
+    vi.stubEnv("EVOLUTION_INSTANCE", "seduc-otp");
+    vi.stubEnv("EVOLUTION_API_KEY", "test-key");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const notWhatsappBody = JSON.stringify({
+      status: 400,
+      response: { message: [{ exists: false, number: "5586999990012" }] },
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(notWhatsappBody, { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ key: {} }), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await sendRefundMessageWithFallback(
+      {
+        kind: "codigo",
+        to: "(86) 99999-0012",
+        nome: "Maria",
+        valorCentavos: 8500,
+        code: "123456",
+      },
+      ["(86) 98888-0099"],
+    );
+
+    expect(res).toEqual({
+      sent: true,
+      deliveredTo: "5586988880099",
+      usedFallback: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, secondInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(secondInit.body))).toMatchObject({ number: "5586988880099" });
+  });
+
+  it("retorna not_whatsapp com triedCount=2 quando nenhum dos números possui WhatsApp", async () => {
+    vi.stubEnv("EVOLUTION_API_URL", "http://127.0.0.1:8080");
+    vi.stubEnv("EVOLUTION_INSTANCE", "seduc-otp");
+    vi.stubEnv("EVOLUTION_API_KEY", "test-key");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const notWhatsappBody = JSON.stringify({
+      status: 400,
+      response: { message: [{ exists: false }] },
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(notWhatsappBody, { status: 400 }))
+      .mockResolvedValueOnce(new Response(notWhatsappBody, { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await sendRefundMessageWithFallback(
+      {
+        kind: "codigo",
+        to: "(86) 99999-0012",
+        nome: "Maria",
+        valorCentavos: 8500,
+        code: "123456",
+      },
+      ["(86) 98888-0099"],
+    );
+
+    expect(res).toEqual({ sent: false, reason: "not_whatsapp", triedCount: 2 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retorna { sent: false, reason: 'unavailable' } quando fetch falha por erro de rede", async () => {
     vi.stubEnv("EVOLUTION_API_URL", "http://127.0.0.1:8080");
     vi.stubEnv("EVOLUTION_INSTANCE", "seduc-otp");
     vi.stubEnv("EVOLUTION_API_KEY", "test-key");
@@ -164,6 +266,6 @@ describe("mensagens WhatsApp via Evolution API", () => {
       code: "123456",
     });
 
-    expect(res).toEqual({ sent: false });
+    expect(res).toEqual({ sent: false, reason: "unavailable" });
   });
 });
