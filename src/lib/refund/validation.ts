@@ -79,10 +79,22 @@ export function maskPixKey(key: string): string {
   return `${key.slice(0, 3)}***${key.slice(-2)}`;
 }
 
+export function maskRg(rg: string | null): string {
+  const raw = (rg ?? "").trim();
+  if (raw === "") return "não informado";
+  const digits = onlyDigits(raw);
+  if (digits.length < 4) return "***";
+  return `${digits.slice(0, 2)}***${digits.slice(-2)}`;
+}
+
 export function formatBRL(centavos: number): string {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     centavos / 100,
   );
+}
+
+export function formatOptionalBRL(centavos: number | null | undefined): string {
+  return centavos == null ? "A confirmar" : formatBRL(centavos);
 }
 
 export function formatDateBR(iso: string): string {
@@ -104,6 +116,25 @@ export function parseValorToCentavos(value: unknown): number | null {
   return n > 0 ? Math.round(n * 100) : null;
 }
 
+/** Aceita vazio (-> null), 0, 85, "85,00", "R$ 1.085,50". */
+export function parseOptionalValorToCentavos(
+  value: unknown,
+): { ok: true; centavos: number | null } | { ok: false } {
+  if (value == null) return { ok: true, centavos: null };
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0
+      ? { ok: true, centavos: Math.round(value * 100) }
+      : { ok: false };
+  }
+  if (typeof value !== "string") return { ok: false };
+  let s = value.replace(/[R$\s]/g, "");
+  if (s === "") return { ok: true, centavos: null };
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(s)) return { ok: false };
+  const n = Number(s);
+  return Number.isFinite(n) && n >= 0 ? { ok: true, centavos: Math.round(n * 100) } : { ok: false };
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -113,14 +144,19 @@ export function isValidEmail(value: string): boolean {
 
 export type PixValidation = { ok: true; key: string } | { ok: false; error: string };
 
-/** Confere o formato da chave e devolve a chave normalizada. Chave CPF precisa ser o CPF da inscrição. */
-export function validatePixKey(type: PixKeyType, rawKey: string, candidateCpf: string): PixValidation {
+/** Confere o formato da chave e devolve a chave normalizada. Chave CPF precisa ser o CPF da inscrição quando cadastrado. */
+export function validatePixKey(
+  type: PixKeyType,
+  rawKey: string,
+  candidateCpf: string | null,
+): PixValidation {
   const key = rawKey.trim();
   switch (type) {
     case "cpf": {
       const d = onlyDigits(key);
       if (!isValidCpf(d)) return { ok: false, error: "CPF inválido." };
-      if (d !== onlyDigits(candidateCpf)) {
+      const expected = candidateCpf ? onlyDigits(candidateCpf) : "";
+      if (expected !== "" && d !== expected) {
         return { ok: false, error: "A chave CPF precisa ser o CPF da inscrição." };
       }
       return { ok: true, key: d };
@@ -132,19 +168,27 @@ export function validatePixKey(type: PixKeyType, rawKey: string, candidateCpf: s
     }
     case "celular": {
       const c = normalizeCelular(key);
-      if (!c) return { ok: false, error: "Informe o celular com DDD, por exemplo (86) 99999-0000." };
+      if (!c)
+        return { ok: false, error: "Informe o celular com DDD, por exemplo (86) 99999-0000." };
       return { ok: true, key: `+${c}` };
     }
     case "aleatoria": {
       if (!UUID_RE.test(key)) {
-        return { ok: false, error: "Chave aleatória inválida. Copie a chave completa do aplicativo do banco." };
+        return {
+          ok: false,
+          error: "Chave aleatória inválida. Copie a chave completa do aplicativo do banco.",
+        };
       }
       return { ok: true, key: key.toLowerCase() };
     }
   }
 }
 
-export type CodeState = { expiresAt: string | Date; attempts: number; usedAt: string | Date | null };
+export type CodeState = {
+  expiresAt: string | Date;
+  attempts: number;
+  usedAt: string | Date | null;
+};
 export type CodeCheck = "ok" | "expired" | "too_many_attempts" | "used";
 
 /** Um código vale 15 minutos, aceita no máximo 5 tentativas erradas e só pode ser usado uma vez. */
@@ -157,26 +201,51 @@ export function checkCodeUsable(state: CodeState, now: Date = new Date()): CodeC
 
 // ---------- Planilha de candidatos ----------
 
-export const IMPORT_FIELDS = ["nome", "cpf", "matricula", "celular", "email", "cargo", "valor"] as const;
+export const IMPORT_FIELDS = [
+  "edital",
+  "matricula",
+  "nome",
+  "documento_rg",
+  "cpf",
+  "celular",
+  "celular_secundario",
+  "email",
+  "cargo",
+  "status_isencao",
+  "valor",
+] as const;
 export type ImportField = (typeof IMPORT_FIELDS)[number];
-// O código de verificação vai para o WhatsApp do cadastro; o e-mail é opcional.
-export const REQUIRED_IMPORT_FIELDS: ImportField[] = ["nome", "cpf", "matricula", "celular", "valor"];
+// Chave única composta: (edital, matricula). CPF, documento_rg, celular, e-mail e valor podem ser opcionais.
+export const REQUIRED_IMPORT_FIELDS: ImportField[] = ["edital", "matricula", "nome"];
 
 export type ImportRow = {
-  cpf: string;
+  edital: string;
   matricula: string;
   nome: string;
-  celular: string;
+  documento_rg: string | null;
+  cpf: string | null;
+  celular: string | null;
+  celular_secundario: string | null;
   email: string;
   cargo: string | null;
-  valor_centavos: number;
+  status_isencao: string | null;
+  valor_centavos: number | null;
+  valor: number | null;
 };
 
 const HEADER_ALIASES: Record<string, ImportField> = {
+  edital: "edital",
+  seletivo: "edital",
+  concurso: "edital",
   nome: "nome",
   nomecompleto: "nome",
   candidato: "nome",
   nomedocandidato: "nome",
+  documentorg: "documento_rg",
+  rg: "documento_rg",
+  documento: "documento_rg",
+  docrg: "documento_rg",
+  identidade: "documento_rg",
   cpf: "cpf",
   matricula: "matricula",
   numeromatricula: "matricula",
@@ -204,8 +273,16 @@ const HEADER_ALIASES: Record<string, ImportField> = {
   numerocelular: "celular",
   numerodocelular: "celular",
   contato: "celular",
+  celularsecundario: "celular_secundario",
+  telefonesecundario: "celular_secundario",
+  celular2: "celular_secundario",
+  telefone2: "celular_secundario",
+  whatsapp2: "celular_secundario",
   cargo: "cargo",
   vaga: "cargo",
+  statusisencao: "status_isencao",
+  isencao: "status_isencao",
+  situacaoisencao: "status_isencao",
   valor: "valor",
   valorpago: "valor",
   valortaxa: "valor",
@@ -224,7 +301,10 @@ export function normalizeHeader(header: string): string {
 }
 
 /** Para cada coluna do arquivo, o campo que ela representa (ou null), e os campos obrigatórios ausentes. */
-export function mapHeaders(headers: string[]): { fields: (ImportField | null)[]; missing: ImportField[] } {
+export function mapHeaders(headers: string[]): {
+  fields: (ImportField | null)[];
+  missing: ImportField[];
+} {
   const fields = headers.map((h) => HEADER_ALIASES[normalizeHeader(h)] ?? null);
   const missing = REQUIRED_IMPORT_FIELDS.filter((f) => !fields.includes(f));
   return { fields, missing };
@@ -240,34 +320,72 @@ export type ImportRowResult = { ok: true; row: ImportRow } | { ok: false; errors
 
 export function parseImportRow(rec: Partial<Record<ImportField, unknown>>): ImportRowResult {
   const errors: string[] = [];
-  const nome = cellToString(rec.nome).replace(/\s+/g, " ");
-  if (nome.length < 3) errors.push("nome ausente");
 
-  let cpf = onlyDigits(cellToString(rec.cpf));
-  // O Excel remove zeros à esquerda de CPFs guardados como número.
-  if (cpf.length >= 8 && cpf.length < 11) cpf = cpf.padStart(11, "0");
-  if (!isValidCpf(cpf)) errors.push("CPF inválido");
+  const edital = cellToString(rec.edital).replace(/\s+/g, " ");
+  if (edital === "") errors.push("edital ausente");
+  else if (edital.length > 100) errors.push("edital muito longo");
 
   const matricula = cellToString(rec.matricula);
   if (matricula === "") errors.push("matrícula ausente");
   else if (matricula.length > 40) errors.push("matrícula muito longa");
 
+  const nome = cellToString(rec.nome).replace(/\s+/g, " ");
+  if (nome.length < 3) errors.push("nome ausente");
+
+  const documentoRgRaw = cellToString(rec.documento_rg).replace(/\s+/g, " ");
+  const documento_rg = documentoRgRaw === "" ? null : documentoRgRaw.slice(0, 120);
+
+  const cpfRaw = cellToString(rec.cpf);
+  let cpf: string | null = null;
+  if (cpfRaw !== "") {
+    let d = onlyDigits(cpfRaw);
+    // O Excel remove zeros à esquerda de CPFs guardados como número.
+    if (d.length >= 8 && d.length < 11) d = d.padStart(11, "0");
+    if (!isValidCpf(d)) errors.push("CPF inválido");
+    else cpf = d;
+  }
+
   const email = cellToString(rec.email).toLowerCase();
   if (email !== "" && !isValidEmail(email)) errors.push("e-mail inválido");
 
   const celularRaw = cellToString(rec.celular);
-  const celular = normalizeCelular(celularRaw);
-  if (celularRaw === "") errors.push("celular vazio");
-  else if (!celular) errors.push("celular inválido");
+  const celularSecRaw = cellToString(rec.celular_secundario);
+  const celularNorm = normalizeCelular(celularRaw);
+  const celularSecNorm = normalizeCelular(celularSecRaw);
+  // Se o telefone principal for fixo ou malformado, usa o secundário quando este for um WhatsApp válido.
+  const celular = celularNorm ?? celularSecNorm;
+  const celular_secundario =
+    celularSecRaw === "" ? null : (celularSecNorm ?? celularSecRaw.slice(0, 40));
 
-  const valor = parseValorToCentavos(typeof rec.valor === "number" ? rec.valor : cellToString(rec.valor));
-  if (valor == null) errors.push("valor ausente ou inválido");
+  const valorParsed = parseOptionalValorToCentavos(
+    typeof rec.valor === "number" ? rec.valor : cellToString(rec.valor),
+  );
+  if (!valorParsed.ok) errors.push("valor inválido");
 
-  const cargo = cellToString(rec.cargo);
+  const cargoRaw = cellToString(rec.cargo);
+  const cargo = cargoRaw === "" ? null : cargoRaw.slice(0, 200);
 
-  if (errors.length > 0 || valor == null || !celular) return { ok: false, errors };
+  const statusIsencaoRaw = cellToString(rec.status_isencao).replace(/\s+/g, " ");
+  const status_isencao = statusIsencaoRaw === "" ? null : statusIsencaoRaw.slice(0, 100);
+
+  if (errors.length > 0 || !valorParsed.ok) return { ok: false, errors };
+  const valor_centavos = valorParsed.centavos;
+  const valor = valor_centavos == null ? null : Number((valor_centavos / 100).toFixed(2));
   return {
     ok: true,
-    row: { cpf, matricula, nome, celular, email, cargo: cargo === "" ? null : cargo.slice(0, 200), valor_centavos: valor },
+    row: {
+      edital,
+      matricula,
+      nome: nome.slice(0, 200),
+      documento_rg,
+      cpf,
+      celular,
+      celular_secundario,
+      email,
+      cargo,
+      status_isencao,
+      valor_centavos,
+      valor,
+    },
   };
 }

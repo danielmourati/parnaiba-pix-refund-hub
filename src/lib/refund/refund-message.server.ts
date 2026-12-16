@@ -1,7 +1,7 @@
 // Ponto único de envio das mensagens do reembolso por WhatsApp via Evolution API.
 // Requer EVOLUTION_API_URL, EVOLUTION_INSTANCE e EVOLUTION_API_KEY no servidor;
 // se não estiverem configuradas, nada é enviado e quem chama recebe { sent: false }.
-import { CODE_TTL_MINUTES, formatBRL, formatDateBR, normalizeCelular } from "./validation";
+import { CODE_TTL_MINUTES, formatDateBR, formatOptionalBRL, normalizeCelular } from "./validation";
 import { readServerEnv } from "@/lib/server-env";
 import { SITE } from "@/lib/site-config";
 
@@ -30,7 +30,7 @@ export function isEvolutionConfigured(): boolean {
   return getEvolutionConfig() !== null;
 }
 
-type Base = { to: string | null; nome: string; valorCentavos: number };
+type Base = { to: string | null; nome: string; valorCentavos: number | null };
 export type RefundMessage =
   | (Base & { kind: "codigo"; code: string })
   | (Base & { kind: "pedido"; protocolo: string; pixMasked: string })
@@ -48,7 +48,7 @@ export function buildRefundMessage(m: RefundMessage): string {
         `Olá, ${primeiroNome}. Seu código de verificação é *${m.code}*.`,
         `Ele vale por ${CODE_TTL_MINUTES} minutos e deve ser digitado somente na plataforma de reembolso.`,
         "",
-        `Valor a devolver: ${formatBRL(m.valorCentavos)}`,
+        `Valor a devolver: ${formatOptionalBRL(m.valorCentavos)}`,
         `Previsão de pagamento: ${SITE.prazoPagamento}`,
         "",
         "Não informe este código a ninguém. A prefeitura nunca pede senha ou código do banco.",
@@ -59,7 +59,7 @@ export function buildRefundMessage(m: RefundMessage): string {
         "",
         `Olá, ${primeiroNome}. Recebemos seu pedido de reembolso.`,
         `Protocolo: *${m.protocolo}*`,
-        `Valor: ${formatBRL(m.valorCentavos)}`,
+        `Valor: ${formatOptionalBRL(m.valorCentavos)}`,
         `Chave PIX: ${m.pixMasked}`,
         `Previsão de pagamento: ${SITE.prazoPagamento}`,
         "",
@@ -71,7 +71,7 @@ export function buildRefundMessage(m: RefundMessage): string {
         "",
         `Olá, ${primeiroNome}. Seu reembolso foi pago em ${formatDateBR(m.paidAt)}.`,
         `Protocolo: *${m.protocolo}*`,
-        `Valor: ${formatBRL(m.valorCentavos)}`,
+        `Valor: ${formatOptionalBRL(m.valorCentavos)}`,
         `Chave PIX: ${m.pixMasked}`,
         "",
         `Dúvidas: ${SITE.contato.telefone}`,

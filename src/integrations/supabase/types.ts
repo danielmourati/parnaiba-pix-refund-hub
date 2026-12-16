@@ -40,42 +40,57 @@ export type Database = {
         Row: {
           cargo: string | null
           celular: string | null
-          cpf: string
+          celular_secundario: string | null
+          cpf: string | null
           created_at: string
+          documento_rg: string | null
+          edital: string
           email: string
           id: string
           import_id: string | null
           matricula: string
           nome: string
+          status_isencao: string | null
           updated_at: string
-          valor_centavos: number
+          valor: number | null
+          valor_centavos: number | null
         }
         ComputedFields: never
         Insert: {
           cargo?: string | null
           celular?: string | null
-          cpf: string
+          celular_secundario?: string | null
+          cpf?: string | null
           created_at?: string
+          documento_rg?: string | null
+          edital?: string
           email?: string
           id?: string
           import_id?: string | null
           matricula: string
           nome: string
+          status_isencao?: string | null
           updated_at?: string
-          valor_centavos: number
+          valor?: number | null
+          valor_centavos?: number | null
         }
         Update: {
           cargo?: string | null
           celular?: string | null
-          cpf?: string
+          celular_secundario?: string | null
+          cpf?: string | null
           created_at?: string
+          documento_rg?: string | null
+          edital?: string
           email?: string
           id?: string
           import_id?: string | null
           matricula?: string
           nome?: string
+          status_isencao?: string | null
           updated_at?: string
-          valor_centavos?: number
+          valor?: number | null
+          valor_centavos?: number | null
         }
         Relationships: [
           {

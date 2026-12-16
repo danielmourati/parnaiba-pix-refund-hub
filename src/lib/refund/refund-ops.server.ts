@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   findCandidate,
+  findCandidates,
   findRequest,
   generateCode,
   generateToken,
@@ -32,6 +33,7 @@ import {
   maskCelular,
   maskName,
   maskPixKey,
+  maskRg,
   validatePixKey,
   type PixKeyType,
 } from "./validation";
@@ -41,8 +43,21 @@ export type RefundStatus = "sem_pedido" | "solicitado" | "pago";
 type QueryData = z.infer<typeof queryInput>;
 
 async function searchCandidate(data: QueryData) {
-  const candidate = await findCandidate(data.query);
-  if (!candidate) return { found: false as const };
+  const matches = await findCandidates(data.query, data.edital);
+  if (matches.length === 0) return { found: false as const, multiple: false as const };
+  if (matches.length > 1) {
+    return {
+      found: false as const,
+      multiple: true as const,
+      choices: matches.map((c) => ({
+        edital: c.edital,
+        matricula: c.matricula,
+        nome: maskName(c.nome),
+        cargo: c.cargo,
+      })),
+    };
+  }
+  const candidate = matches[0]!;
   const request = await findRequest(candidate.id);
   const status: RefundStatus = !request
     ? "sem_pedido"
@@ -51,7 +66,11 @@ async function searchCandidate(data: QueryData) {
       : "solicitado";
   return {
     found: true as const,
+    edital: candidate.edital,
+    matricula: candidate.matricula,
     nome: maskName(candidate.nome),
+    documentoRg: maskRg(candidate.documento_rg),
+    statusIsencao: candidate.status_isencao,
     celular: maskCelular(candidate.celular),
     valorCentavos: candidate.valor_centavos,
     status,
@@ -68,7 +87,7 @@ type PendingWhatsAppDelivery = {
 };
 
 async function requestCode(data: QueryData, opts?: OpOptions) {
-  const candidate = await findCandidate(data.query);
+  const candidate = await findCandidate(data.query, data.edital);
   if (!candidate) return { ok: false as const, reason: "not_found" as const };
   const request = await findRequest(candidate.id);
   if (request?.status === "pago") return { ok: false as const, reason: "already_paid" as const };
@@ -133,7 +152,7 @@ async function requestCode(data: QueryData, opts?: OpOptions) {
 }
 
 async function verifyCode(data: z.infer<typeof verifyCodeInput>) {
-  const candidate = await findCandidate(data.query);
+  const candidate = await findCandidate(data.query, data.edital);
   if (!candidate) return { ok: false as const, reason: "invalid" as const, remaining: 0 };
 
   const { data: row } = await supabaseAdmin
@@ -186,11 +205,14 @@ async function verifyCode(data: z.infer<typeof verifyCodeInput>) {
     ok: true as const,
     token,
     candidate: {
+      edital: candidate.edital,
       nome: candidate.nome,
       cpf: candidate.cpf,
+      documentoRg: candidate.documento_rg,
       matricula: candidate.matricula,
       celular: candidate.celular ? formatCelular(candidate.celular) : "",
       cargo: candidate.cargo,
+      statusIsencao: candidate.status_isencao,
       valorCentavos: candidate.valor_centavos,
     },
     request: request
@@ -205,7 +227,7 @@ async function verifyCode(data: z.infer<typeof verifyCodeInput>) {
 }
 
 async function submitPix(data: z.infer<typeof submitPixInput>, opts?: OpOptions) {
-  const candidate = await findCandidate(data.query);
+  const candidate = await findCandidate(data.query, data.edital);
   if (!candidate) return { ok: false as const, error: "Inscrição não encontrada." };
 
   const { data: session } = await supabaseAdmin

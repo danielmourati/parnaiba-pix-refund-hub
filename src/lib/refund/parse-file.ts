@@ -42,30 +42,29 @@ export async function parseCandidatesFile(file: File): Promise<ParsedFile> {
   };
   if (missing.length > 0) return result;
 
-  const seenCpf = new Set<string>();
-  const seenMatricula = new Set<string>();
+  const seenKey = new Set<string>();
   body.forEach((cells, i) => {
     const rec: Partial<Record<ImportField, unknown>> = {};
     fields.forEach((f, col) => {
       if (f && rec[f] === undefined) rec[f] = cells[col];
     });
     const line = i + 2;
-    const label = String(rec.nome ?? rec.cpf ?? "").slice(0, 60);
+    const label = String(rec.nome ?? rec.matricula ?? rec.cpf ?? "").slice(0, 60);
     const parsed = parseImportRow(rec);
     if (!parsed.ok) {
       result.rejected.push({ line, errors: parsed.errors, label });
       return;
     }
-    if (seenCpf.has(parsed.row.cpf)) {
-      result.rejected.push({ line, errors: ["CPF duplicado na planilha"], label });
+    const compositeKey = `${parsed.row.edital}\0${parsed.row.matricula}`;
+    if (seenKey.has(compositeKey)) {
+      result.rejected.push({
+        line,
+        errors: ["inscrição (edital + matrícula) duplicada na planilha"],
+        label,
+      });
       return;
     }
-    if (seenMatricula.has(parsed.row.matricula)) {
-      result.rejected.push({ line, errors: ["matrícula duplicada na planilha"], label });
-      return;
-    }
-    seenCpf.add(parsed.row.cpf);
-    seenMatricula.add(parsed.row.matricula);
+    seenKey.add(compositeKey);
     result.valid.push(parsed.row);
   });
   return result;
@@ -74,7 +73,7 @@ export async function parseCandidatesFile(file: File): Promise<ParsedFile> {
 export const TEMPLATE_CSV =
   "\uFEFF" +
   IMPORT_FIELDS.join(";") +
-  "\r\nMaria Exemplo da Silva;529.982.247-25;2026000123;(86) 99999-0000;maria@exemplo.com;Professor;85,00\r\n";
+  "\r\n001/2026 (SEDUC);697;MARIA EXEMPLO DA SILVA;RG 3164583 SSP PI;529.982.247-25;(86) 99999-0000;;maria@exemplo.com;PROFESSOR DOS ANOS INICIAIS DA EDUCAÇÃO BÁSICA - PARNAÍBA;Não solicitou;85,00\r\n";
 
 export function toCsv(rows: (string | number)[][]): string {
   const esc = (v: string | number) => {

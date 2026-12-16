@@ -17,24 +17,34 @@ import {
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { requestCode, submitPix, verifyCode } from "@/lib/refund/refund.functions";
 import {
   PIX_KEY_LABELS,
   PIX_KEY_TYPES,
   RESEND_COOLDOWN_SECONDS,
-  formatBRL,
   formatCpf,
   formatDateBR,
+  formatOptionalBRL,
   validatePixKey,
   type PixKeyType,
 } from "@/lib/refund/validation";
 import { SITE } from "@/lib/site-config";
 
 export type SearchHit = {
+  edital: string;
+  matricula: string;
   nome: string;
+  documentoRg: string;
+  statusIsencao: string | null;
   celular: string;
-  valorCentavos: number;
+  valorCentavos: number | null;
   status: "sem_pedido" | "solicitado" | "pago";
   protocolo: string | null;
   paidAt: string | null;
@@ -42,7 +52,17 @@ export type SearchHit = {
 
 type Verified = {
   token: string;
-  candidate: { nome: string; cpf: string; matricula: string; celular: string; cargo: string | null; valorCentavos: number };
+  candidate: {
+    edital: string;
+    nome: string;
+    cpf: string | null;
+    documentoRg: string | null;
+    matricula: string;
+    celular: string;
+    cargo: string | null;
+    statusIsencao: string | null;
+    valorCentavos: number | null;
+  };
   request: { protocolo: string; pixKeyType: PixKeyType; pixKey: string } | null;
 };
 
@@ -108,7 +128,7 @@ export function RefundDialog({
   const submitPixFn = useServerFn(submitPix);
 
   const sendCode = useMutation({
-    mutationFn: () => requestCodeFn({ data: { query } }),
+    mutationFn: () => requestCodeFn({ data: { query, edital: hit.edital } }),
     onSuccess: (res) => {
       setNotice(null);
       if (res.ok) {
@@ -120,13 +140,17 @@ export function RefundDialog({
       }
       if (res.reason === "cooldown") {
         setCooldown(res.retryInSeconds);
-        setNotice(`Um código já foi enviado. Aguarde ${res.retryInSeconds} segundos para pedir outro.`);
+        setNotice(
+          `Um código já foi enviado. Aguarde ${res.retryInSeconds} segundos para pedir outro.`,
+        );
       } else if (res.reason === "whatsapp_unavailable") {
         setNotice(
           "O envio do código por WhatsApp ainda não está disponível. Tente novamente mais tarde ou procure o atendimento da prefeitura.",
         );
       } else if (res.reason === "no_phone") {
-        setNotice("Não há celular no seu cadastro. Procure o atendimento da prefeitura para atualizar seus dados.");
+        setNotice(
+          "Não há celular no seu cadastro. Procure o atendimento da prefeitura para atualizar seus dados.",
+        );
       } else if (res.reason === "already_paid") {
         setNotice("Este reembolso já foi pago.");
       } else {
@@ -137,14 +161,14 @@ export function RefundDialog({
   });
 
   const verify = useMutation({
-    mutationFn: () => verifyCodeFn({ data: { query, code } }),
+    mutationFn: () => verifyCodeFn({ data: { query, edital: hit.edital, code } }),
     onSuccess: (res) => {
       if (res.ok) {
         setNotice(null);
         const req = res.request && res.request.status !== "pago" ? res.request : null;
         setVerified({ token: res.token, candidate: res.candidate, request: req });
         setPixType(req?.pixKeyType ?? "cpf");
-        const initial = req?.pixKey ?? formatCpf(res.candidate.cpf);
+        const initial = req?.pixKey ?? (res.candidate.cpf ? formatCpf(res.candidate.cpf) : "");
         setPixKey(req ? req.pixKey : initial);
         setPixKey2(req ? req.pixKey : initial);
         setDeclared(false);
@@ -168,7 +192,14 @@ export function RefundDialog({
     mutationFn: () => {
       if (!verified) throw new Error("sem verificação");
       return submitPixFn({
-        data: { query, token: verified.token, pixKeyType: pixType, pixKey, declaracao: true as const },
+        data: {
+          query,
+          edital: hit.edital,
+          token: verified.token,
+          pixKeyType: pixType,
+          pixKey,
+          declaracao: true as const,
+        },
       });
     },
     onSuccess: (res) => {
@@ -191,7 +222,7 @@ export function RefundDialog({
   function changeType(t: PixKeyType) {
     setPixType(t);
     setFormError(null);
-    const v = t === "cpf" && verified ? formatCpf(verified.candidate.cpf) : "";
+    const v = t === "cpf" && verified?.candidate.cpf ? formatCpf(verified.candidate.cpf) : "";
     setPixKey(v);
     setPixKey2(v);
   }
@@ -201,7 +232,8 @@ export function RefundDialog({
     if (!verified) return;
     const check = validatePixKey(pixType, pixKey, verified.candidate.cpf);
     if (!check.ok) return setFormError(check.error);
-    if (pixKey.trim() !== pixKey2.trim()) return setFormError("As duas chaves digitadas são diferentes.");
+    if (pixKey.trim() !== pixKey2.trim())
+      return setFormError("As duas chaves digitadas são diferentes.");
     if (!declared) return setFormError("Marque a declaração de titularidade para continuar.");
     setFormError(null);
     submit.mutate();
@@ -219,9 +251,15 @@ export function RefundDialog({
               </DialogDescription>
             </DialogHeader>
             <dl className="divide-y rounded-lg border px-4">
+              {hit.edital && <Row label="Edital" value={hit.edital} />}
+              <Row label="Inscrição" value={hit.matricula} />
               <Row label="Candidato" value={hit.nome} />
+              {hit.documentoRg !== "não informado" && (
+                <Row label="Documento RG" value={hit.documentoRg} />
+              )}
               <Row label="WhatsApp do cadastro" value={hit.celular} />
-              <Row label="Valor a devolver" value={formatBRL(hit.valorCentavos)} />
+              {hit.statusIsencao && <Row label="Isenção" value={hit.statusIsencao} />}
+              <Row label="Valor a devolver" value={formatOptionalBRL(hit.valorCentavos)} />
               <Row
                 label="Situação"
                 value={
@@ -246,7 +284,8 @@ export function RefundDialog({
                 <CheckCircle2 className="h-4 w-4" />
                 <AlertTitle>Reembolso pago</AlertTitle>
                 <AlertDescription>
-                  O valor foi enviado para a chave PIX informada no pedido. Em caso de dúvida, procure o atendimento.
+                  O valor foi enviado para a chave PIX informada no pedido. Em caso de dúvida,
+                  procure o atendimento.
                 </AlertDescription>
               </Alert>
             ) : (
@@ -256,13 +295,21 @@ export function RefundDialog({
                     <Clock className="h-4 w-4" />
                     <AlertTitle>Seu pedido está em análise</AlertTitle>
                     <AlertDescription>
-                      Pagamento previsto: {SITE.prazoPagamento}. Você ainda pode corrigir a chave PIX.
+                      Pagamento previsto: {SITE.prazoPagamento}. Você ainda pode corrigir a chave
+                      PIX.
                     </AlertDescription>
                   </Alert>
                 )}
-                <Button className="w-full" size="lg" disabled={sendCode.isPending || cooldown > 0} onClick={() => sendCode.mutate()}>
+                <Button
+                  className="w-full"
+                  size="lg"
+                  disabled={sendCode.isPending || cooldown > 0}
+                  onClick={() => sendCode.mutate()}
+                >
                   {sendCode.isPending && <Loader2 className="animate-spin" />}
-                  {hit.status === "solicitado" ? "Corrigir chave PIX" : "Receber código no WhatsApp"}
+                  {hit.status === "solicitado"
+                    ? "Corrigir chave PIX"
+                    : "Receber código no WhatsApp"}
                   {cooldown > 0 ? ` (${cooldown}s)` : ""}
                 </Button>
                 <p className="text-center text-xs text-muted-foreground">
@@ -292,7 +339,8 @@ export function RefundDialog({
                 <MessageCircle className="h-5 w-5 text-primary" /> Digite o código
               </DialogTitle>
               <DialogDescription>
-                Informe o código de 6 dígitos enviado para o WhatsApp {hit.celular}. Ele vale por 15 minutos.
+                Informe o código de 6 dígitos enviado para o WhatsApp {hit.celular}. Ele vale por 15
+                minutos.
               </DialogDescription>
             </DialogHeader>
             <form
@@ -303,7 +351,13 @@ export function RefundDialog({
               }}
             >
               <div className="flex justify-center">
-                <InputOTP maxLength={6} value={code} onChange={setCode} aria-label="Código de verificação" autoFocus>
+                <InputOTP
+                  maxLength={6}
+                  value={code}
+                  onChange={setCode}
+                  aria-label="Código de verificação"
+                  autoFocus
+                >
                   <InputOTPGroup>
                     {[0, 1, 2, 3, 4, 5].map((i) => (
                       <InputOTPSlot key={i} index={i} className="h-12 w-11 text-lg" />
@@ -316,7 +370,12 @@ export function RefundDialog({
                   <AlertDescription>{notice}</AlertDescription>
                 </Alert>
               )}
-              <Button type="submit" className="w-full" size="lg" disabled={code.length !== 6 || verify.isPending}>
+              <Button
+                type="submit"
+                className="w-full"
+                size="lg"
+                disabled={code.length !== 6 || verify.isPending}
+              >
                 {verify.isPending && <Loader2 className="animate-spin" />}
                 Confirmar código
               </Button>
@@ -340,14 +399,30 @@ export function RefundDialog({
               <DialogTitle className="flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-success" /> Dados para a devolução
               </DialogTitle>
-              <DialogDescription>Confira seus dados e informe a chave PIX de uma conta em seu nome.</DialogDescription>
+              <DialogDescription>
+                Confira seus dados e informe a chave PIX de uma conta em seu nome.
+              </DialogDescription>
             </DialogHeader>
             <dl className="divide-y rounded-lg border px-4">
+              {verified.candidate.edital && (
+                <Row label="Edital" value={verified.candidate.edital} />
+              )}
               <Row label="Nome" value={verified.candidate.nome} />
-              <Row label="CPF" value={formatCpf(verified.candidate.cpf)} />
+              {verified.candidate.cpf && (
+                <Row label="CPF" value={formatCpf(verified.candidate.cpf)} />
+              )}
+              {verified.candidate.documentoRg && (
+                <Row label="Documento RG" value={verified.candidate.documentoRg} />
+              )}
               <Row label="Matrícula" value={verified.candidate.matricula} />
               {verified.candidate.cargo && <Row label="Cargo" value={verified.candidate.cargo} />}
-              <Row label="Valor a devolver" value={formatBRL(verified.candidate.valorCentavos)} />
+              {verified.candidate.statusIsencao && (
+                <Row label="Isenção" value={verified.candidate.statusIsencao} />
+              )}
+              <Row
+                label="Valor a devolver"
+                value={formatOptionalBRL(verified.candidate.valorCentavos)}
+              />
             </dl>
             <form className="space-y-4" onSubmit={onSubmitPix} noValidate>
               <div className="space-y-2">
@@ -370,16 +445,18 @@ export function RefundDialog({
                 <Input
                   id="pix-key"
                   value={pixKey}
-                  readOnly={pixType === "cpf"}
+                  readOnly={pixType === "cpf" && Boolean(verified.candidate.cpf)}
                   placeholder={PIX_PLACEHOLDER[pixType]}
                   onChange={(e) => setPixKey(e.target.value)}
                   autoComplete="off"
                 />
-                {pixType === "cpf" && (
-                  <p className="text-xs text-muted-foreground">A chave CPF é sempre o CPF da inscrição.</p>
+                {pixType === "cpf" && verified.candidate.cpf && (
+                  <p className="text-xs text-muted-foreground">
+                    A chave CPF é sempre o CPF da inscrição.
+                  </p>
                 )}
               </div>
-              {pixType !== "cpf" && (
+              {!(pixType === "cpf" && Boolean(verified.candidate.cpf)) && (
                 <div className="space-y-2">
                   <Label htmlFor="pix-key2">Repita a chave PIX</Label>
                   <Input
@@ -393,10 +470,15 @@ export function RefundDialog({
                 </div>
               )}
               <div className="flex items-start gap-3 rounded-md border bg-muted/50 p-3">
-                <Checkbox id="declaracao" checked={declared} onCheckedChange={(v) => setDeclared(v === true)} className="mt-0.5" />
+                <Checkbox
+                  id="declaracao"
+                  checked={declared}
+                  onCheckedChange={(v) => setDeclared(v === true)}
+                  className="mt-0.5"
+                />
                 <Label htmlFor="declaracao" className="text-sm leading-snug font-normal">
-                  Declaro que a chave PIX informada pertence a uma conta de minha titularidade e que os dados são
-                  verdadeiros.
+                  Declaro que a chave PIX informada pertence a uma conta de minha titularidade e que
+                  os dados são verdadeiros.
                 </Label>
               </div>
               {formError && (
@@ -418,14 +500,18 @@ export function RefundDialog({
               <DialogTitle className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-success" /> Pedido recebido
               </DialogTitle>
-              <DialogDescription>Guarde o número do protocolo para acompanhar o pagamento.</DialogDescription>
+              <DialogDescription>
+                Guarde o número do protocolo para acompanhar o pagamento.
+              </DialogDescription>
             </DialogHeader>
             <div className="rounded-lg bg-success-soft p-5 text-center">
               <p className="text-xs tracking-wide text-muted-foreground uppercase">Protocolo</p>
-              <p className="mt-1 text-2xl font-bold tracking-wider text-foreground">{done.protocolo}</p>
+              <p className="mt-1 text-2xl font-bold tracking-wider text-foreground">
+                {done.protocolo}
+              </p>
             </div>
             <dl className="divide-y rounded-lg border px-4">
-              <Row label="Valor" value={formatBRL(hit.valorCentavos)} />
+              <Row label="Valor" value={formatOptionalBRL(hit.valorCentavos)} />
               <Row label="Chave PIX" value={done.pixMasked} />
               <Row label="Previsão de pagamento" value={SITE.prazoPagamento} />
             </dl>

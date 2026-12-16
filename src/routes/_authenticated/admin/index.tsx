@@ -8,14 +8,42 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { exportRequests, getStats, listRequests, markPaid } from "@/lib/refund/admin.functions";
 import { downloadBlob, toCsv } from "@/lib/refund/parse-file";
-import { PIX_KEY_LABELS, formatBRL, formatCelular, formatCpf, formatDateBR, type PixKeyType } from "@/lib/refund/validation";
+import {
+  PIX_KEY_LABELS,
+  formatBRL,
+  formatCelular,
+  formatCpf,
+  formatDateBR,
+  formatOptionalBRL,
+  type PixKeyType,
+} from "@/lib/refund/validation";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   component: Pedidos,
@@ -93,14 +121,32 @@ function Pedidos() {
         return;
       }
       const csv = toCsv([
-        ["Protocolo", "Nome", "CPF", "Matrícula", "Celular", "Valor", "Tipo de chave", "Chave PIX", "Situação", "Data do pedido", "Data do pagamento"],
+        [
+          "Protocolo",
+          "Edital",
+          "Matrícula",
+          "Nome",
+          "Documento RG",
+          "CPF",
+          "Celular",
+          "Status isenção",
+          "Valor",
+          "Tipo de chave",
+          "Chave PIX",
+          "Situação",
+          "Data do pedido",
+          "Data do pagamento",
+        ],
         ...rows.map((r) => [
           r.protocolo,
-          r.nome,
-          formatCpf(r.cpf),
+          r.edital,
           r.matricula,
+          r.nome,
+          r.documentoRg ?? "",
+          r.cpf ? formatCpf(r.cpf) : "",
           r.celular ? formatCelular(r.celular) : "",
-          (r.valorCentavos / 100).toFixed(2).replace(".", ","),
+          r.statusIsencao ?? "",
+          r.valorCentavos != null ? (r.valorCentavos / 100).toFixed(2).replace(".", ",") : "",
           pixLabel(r.pixKeyType),
           r.pixKey,
           r.status === "pago" ? "Pago" : "Solicitado",
@@ -108,7 +154,10 @@ function Pedidos() {
           r.paidAt ? formatDateBR(r.paidAt) : "",
         ]),
       ]);
-      downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `pedidos-reembolso-${todayISO()}.csv`);
+      downloadBlob(
+        new Blob([csv], { type: "text/csv;charset=utf-8" }),
+        `pedidos-reembolso-${todayISO()}.csv`,
+      );
     } catch {
       toast.error("Não foi possível gerar a planilha.");
     } finally {
@@ -139,9 +188,21 @@ function Pedidos() {
       <h1 className="text-2xl font-bold tracking-tight">Pedidos de reembolso</h1>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Candidatos aptos" value={s ? String(s.candidatos) : "—"} sub={s ? formatBRL(s.candidatosValor) : ""} />
-        <Stat label="Pedidos a pagar" value={s ? String(s.pedidos) : "—"} sub={s ? formatBRL(s.pedidosValor) : ""} />
-        <Stat label="Pagos" value={s ? String(s.pagos) : "—"} sub={s ? formatBRL(s.pagosValor) : ""} />
+        <Stat
+          label="Candidatos aptos"
+          value={s ? String(s.candidatos) : "—"}
+          sub={s ? formatBRL(s.candidatosValor) : ""}
+        />
+        <Stat
+          label="Pedidos a pagar"
+          value={s ? String(s.pedidos) : "—"}
+          sub={s ? formatBRL(s.pedidosValor) : ""}
+        />
+        <Stat
+          label="Pagos"
+          value={s ? String(s.pagos) : "—"}
+          sub={s ? formatBRL(s.pagosValor) : ""}
+        />
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
@@ -154,8 +215,8 @@ function Pedidos() {
           }}
         >
           <Input
-            aria-label="Buscar por nome, CPF ou matrícula"
-            placeholder="Buscar por nome, CPF (só números) ou matrícula"
+            aria-label="Buscar por nome, CPF, RG, matrícula ou edital"
+            placeholder="Buscar por nome, CPF, RG, matrícula ou edital"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             className="min-w-48"
@@ -252,10 +313,15 @@ function Pedidos() {
                   <TableCell>
                     <div className="font-medium">{r.nome}</div>
                     <div className="text-xs text-muted-foreground">
-                      {formatCpf(r.cpf)} · mat. {r.matricula}
+                      {r.edital ? `${r.edital} · ` : ""}mat. {r.matricula}
+                      {r.cpf ? ` · ${formatCpf(r.cpf)}` : ""}
+                      {r.documentoRg ? ` · ${r.documentoRg}` : ""}
+                      {r.statusIsencao ? ` · Isenção: ${r.statusIsencao}` : ""}
                     </div>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap">{formatBRL(r.valorCentavos)}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {formatOptionalBRL(r.valorCentavos)}
+                  </TableCell>
                   <TableCell>
                     <div className="text-xs text-muted-foreground">{pixLabel(r.pixKeyType)}</div>
                     <div className="font-mono text-xs break-all">{r.pixKey}</div>
@@ -280,13 +346,23 @@ function Pedidos() {
       <div className="flex items-center justify-between text-sm text-muted-foreground">
         <span>{total} pedido(s)</span>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => p - 1)}
+          >
             Anterior
           </Button>
           <span>
             Página {page} de {pages}
           </span>
-          <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={page >= pages}
+            onClick={() => setPage((p) => p + 1)}
+          >
             Próxima
           </Button>
         </div>
@@ -297,12 +373,19 @@ function Pedidos() {
           <DialogHeader>
             <DialogTitle>Marcar como pago</DialogTitle>
             <DialogDescription>
-              {selected.size} pedido(s) selecionado(s). Depois de marcado, o candidato não pode mais alterar a chave PIX.
+              {selected.size} pedido(s) selecionado(s). Depois de marcado, o candidato não pode mais
+              alterar a chave PIX.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="paid-at">Data do pagamento</Label>
-            <Input id="paid-at" type="date" value={paidAt} max={todayISO()} onChange={(e) => setPaidAt(e.target.value)} />
+            <Input
+              id="paid-at"
+              type="date"
+              value={paidAt}
+              max={todayISO()}
+              onChange={(e) => setPaidAt(e.target.value)}
+            />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPayOpen(false)}>

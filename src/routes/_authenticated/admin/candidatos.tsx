@@ -8,10 +8,22 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { importChunk, listImports, startImport } from "@/lib/refund/admin.functions";
-import { TEMPLATE_CSV, downloadBlob, parseCandidatesFile, type ParsedFile } from "@/lib/refund/parse-file";
-import { formatBRL, formatCelular, formatCpf } from "@/lib/refund/validation";
+import {
+  TEMPLATE_CSV,
+  downloadBlob,
+  parseCandidatesFile,
+  type ParsedFile,
+} from "@/lib/refund/parse-file";
+import { formatCelular, formatCpf, formatOptionalBRL } from "@/lib/refund/validation";
 
 export const Route = createFileRoute("/_authenticated/admin/candidatos")({
   component: Candidatos,
@@ -55,7 +67,11 @@ function Candidatos() {
     let updated = 0;
     try {
       const { importId } = await startFn({
-        data: { fileName: parsed.fileName, totalRows: parsed.totalRows, rejected: parsed.rejected.length },
+        data: {
+          fileName: parsed.fileName,
+          totalRows: parsed.totalRows,
+          rejected: parsed.rejected.length,
+        },
       });
       for (let i = 0; i < parsed.valid.length; i += CHUNK) {
         const res = await chunkFn({ data: { importId, rows: parsed.valid.slice(i, i + CHUNK) } });
@@ -65,12 +81,16 @@ function Candidatos() {
         }
         inserted += res.inserted;
         updated += res.updated;
-        setProgress(Math.round((Math.min(i + CHUNK, parsed.valid.length) / parsed.valid.length) * 100));
+        setProgress(
+          Math.round((Math.min(i + CHUNK, parsed.valid.length) / parsed.valid.length) * 100),
+        );
       }
       toast.success(`Planilha gravada: ${inserted} novo(s), ${updated} atualizado(s).`);
       setParsed(null);
     } catch {
-      setError("O envio foi interrompido. Envie a planilha novamente; quem já foi gravado será apenas atualizado.");
+      setError(
+        "O envio foi interrompido. Envie a planilha novamente; quem já foi gravado será apenas atualizado.",
+      );
     } finally {
       setProgress(null);
       await Promise.all([
@@ -85,8 +105,11 @@ function Candidatos() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Candidatos</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Envie a planilha com os candidatos aptos a receber. Colunas: nome, cpf, matricula, celular (WhatsApp com DDD), cargo (opcional), email (opcional) e
-          valor. Reenviar atualiza quem já existe pelo CPF, sem apagar pedidos feitos.
+          Envie a planilha oficial (CSV separado por <code>;</code> ou .xlsx) com as 11 colunas:
+          edital, matricula, nome, documento_rg, cpf (opcional), celular, celular_secundario
+          (opcional), email (opcional), cargo (opcional), status_isencao (opcional) e valor
+          (opcional). Reenviar atualiza quem já existe por edital + matrícula, sem apagar pedidos
+          feitos.
         </p>
       </div>
 
@@ -107,7 +130,12 @@ function Candidatos() {
           </Button>
           <Button
             variant="outline"
-            onClick={() => downloadBlob(new Blob([TEMPLATE_CSV], { type: "text/csv;charset=utf-8" }), "modelo-candidatos.csv")}
+            onClick={() =>
+              downloadBlob(
+                new Blob([TEMPLATE_CSV], { type: "text/csv;charset=utf-8" }),
+                "modelo-candidatos.csv",
+              )
+            }
           >
             Baixar modelo
           </Button>
@@ -127,7 +155,8 @@ function Candidatos() {
             <Alert variant="destructive">
               <AlertTitle>Colunas obrigatórias ausentes</AlertTitle>
               <AlertDescription>
-                Não encontrei: {parsed.missingColumns.join(", ")}. Confira a primeira linha da planilha.
+                Não encontrei: {parsed.missingColumns.join(", ")}. Confira a primeira linha da
+                planilha.
               </AlertDescription>
             </Alert>
           ) : (
@@ -149,7 +178,9 @@ function Candidatos() {
 
               {parsed.rejected.length > 0 && (
                 <div>
-                  <h3 className="text-sm font-semibold">Linhas com problema (não serão gravadas)</h3>
+                  <h3 className="text-sm font-semibold">
+                    Linhas com problema (não serão gravadas)
+                  </h3>
                   <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto rounded-md border p-3 text-sm">
                     {parsed.rejected.slice(0, 200).map((r) => (
                       <li key={r.line}>
@@ -166,21 +197,33 @@ function Candidatos() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Nome</TableHead>
-                        <TableHead>CPF</TableHead>
+                        <TableHead>Edital</TableHead>
                         <TableHead>Matrícula</TableHead>
+                        <TableHead>Nome</TableHead>
+                        <TableHead>Documento / CPF</TableHead>
                         <TableHead>Celular</TableHead>
+                        <TableHead>Isenção</TableHead>
                         <TableHead>Valor</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {parsed.valid.slice(0, 10).map((r) => (
-                        <TableRow key={r.cpf}>
-                          <TableCell>{r.nome}</TableCell>
-                          <TableCell className="whitespace-nowrap">{formatCpf(r.cpf)}</TableCell>
+                        <TableRow key={`${r.edital}-${r.matricula}`}>
+                          <TableCell className="whitespace-nowrap text-xs">{r.edital}</TableCell>
                           <TableCell>{r.matricula}</TableCell>
-                          <TableCell className="whitespace-nowrap">{formatCelular(r.celular)}</TableCell>
-                          <TableCell className="whitespace-nowrap">{formatBRL(r.valor_centavos)}</TableCell>
+                          <TableCell>{r.nome}</TableCell>
+                          <TableCell className="whitespace-nowrap text-xs">
+                            {r.cpf ? formatCpf(r.cpf) : (r.documento_rg ?? "—")}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {r.celular ? formatCelular(r.celular) : "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-xs">
+                            {r.status_isencao ?? "—"}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {formatOptionalBRL(r.valor_centavos)}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -190,11 +233,18 @@ function Candidatos() {
 
               {progress !== null && <Progress value={progress} aria-label="Progresso do envio" />}
               <div className="flex gap-3">
-                <Button onClick={onImport} disabled={parsed.valid.length === 0 || progress !== null}>
+                <Button
+                  onClick={onImport}
+                  disabled={parsed.valid.length === 0 || progress !== null}
+                >
                   {progress !== null && <Loader2 className="animate-spin" />}
                   Gravar {parsed.valid.length} candidato(s)
                 </Button>
-                <Button variant="outline" onClick={() => setParsed(null)} disabled={progress !== null}>
+                <Button
+                  variant="outline"
+                  onClick={() => setParsed(null)}
+                  disabled={progress !== null}
+                >
                   Cancelar
                 </Button>
               </div>
@@ -227,7 +277,9 @@ function Candidatos() {
               ) : (
                 history.data?.imports.map((i) => (
                   <TableRow key={i.id}>
-                    <TableCell className="whitespace-nowrap">{new Date(i.created_at).toLocaleString("pt-BR")}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {new Date(i.created_at).toLocaleString("pt-BR")}
+                    </TableCell>
                     <TableCell>{i.file_name}</TableCell>
                     <TableCell>{i.total_rows}</TableCell>
                     <TableCell>{i.inserted}</TableCell>

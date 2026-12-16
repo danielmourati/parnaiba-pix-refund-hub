@@ -2,11 +2,17 @@ import { z } from "zod";
 import { PIX_KEY_TYPES } from "./validation";
 
 /** Inputs of the candidate operations, shared by the server functions and the bridge endpoint. */
-export const querySchema = z.string().trim().min(1).max(40);
-export const queryInput = z.object({ query: querySchema });
-export const verifyCodeInput = z.object({ query: querySchema, code: z.string().regex(/^\d{6}$/) });
+export const querySchema = z.string().trim().min(1).max(60);
+export const editalSchema = z.string().trim().max(100).optional();
+export const queryInput = z.object({ query: querySchema, edital: editalSchema });
+export const verifyCodeInput = z.object({
+  query: querySchema,
+  edital: editalSchema,
+  code: z.string().regex(/^\d{6}$/),
+});
 export const submitPixInput = z.object({
   query: querySchema,
+  edital: editalSchema,
   token: z.string().regex(/^[0-9a-f]{64}$/),
   pixKeyType: z.enum(PIX_KEY_TYPES),
   pixKey: z.string().trim().min(1).max(100),

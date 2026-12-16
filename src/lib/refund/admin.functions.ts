@@ -7,7 +7,7 @@ import { isValidCpf, isValidEmail, maskPixKey } from "./validation";
 
 const PAGE_SIZE = 50;
 const REQUEST_SELECT =
-  "id, protocolo, status, pix_key_type, pix_key, requested_at, paid_at, candidates!inner(nome, cpf, matricula, celular, valor_centavos)";
+  "id, protocolo, status, pix_key_type, pix_key, requested_at, paid_at, candidates!inner(edital, nome, cpf, documento_rg, matricula, celular, status_isencao, valor_centavos)";
 
 export type AdminRequestRow = {
   id: string;
@@ -17,14 +17,26 @@ export type AdminRequestRow = {
   pixKey: string;
   requestedAt: string;
   paidAt: string | null;
+  edital: string;
   nome: string;
-  cpf: string;
+  cpf: string | null;
+  documentoRg: string | null;
   matricula: string;
   celular: string | null;
-  valorCentavos: number;
+  statusIsencao: string | null;
+  valorCentavos: number | null;
 };
 
-type RawCandidate = { nome: string; cpf: string; matricula: string; celular: string | null; valor_centavos: number };
+type RawCandidate = {
+  edital: string;
+  nome: string;
+  cpf: string | null;
+  documento_rg: string | null;
+  matricula: string;
+  celular: string | null;
+  status_isencao: string | null;
+  valor_centavos: number | null;
+};
 type RawRequest = {
   id: string;
   protocolo: string;
@@ -46,11 +58,14 @@ function toRow(r: RawRequest): AdminRequestRow {
     pixKey: r.pix_key,
     requestedAt: r.requested_at,
     paidAt: r.paid_at,
+    edital: c?.edital ?? "",
     nome: c?.nome ?? "",
-    cpf: c?.cpf ?? "",
+    cpf: c?.cpf ?? null,
+    documentoRg: c?.documento_rg ?? null,
     matricula: c?.matricula ?? "",
     celular: c?.celular ?? null,
-    valorCentavos: c?.valor_centavos ?? 0,
+    statusIsencao: c?.status_isencao ?? null,
+    valorCentavos: c?.valor_centavos ?? null,
   };
 }
 
@@ -92,19 +107,26 @@ export const getStats = createServerFn({ method: "GET" })
 
 export const listRequests = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => filterSchema.extend({ page: z.number().int().min(1).max(10_000).default(1) }).parse(d))
+  .inputValidator((d) =>
+    filterSchema.extend({ page: z.number().int().min(1).max(10_000).default(1) }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     let q = context.supabase.from("refund_requests").select(REQUEST_SELECT, { count: "exact" });
     if (data.status !== "todos") q = q.eq("status", data.status);
     const term = cleanSearch(data.search);
     if (term !== "") {
-      q = q.or(`nome.ilike.%${term}%,cpf.ilike.%${term}%,matricula.ilike.%${term}%`, {
-        referencedTable: "candidates",
-      });
+      q = q.or(
+        `nome.ilike.%${term}%,cpf.ilike.%${term}%,matricula.ilike.%${term}%,documento_rg.ilike.%${term}%,edital.ilike.%${term}%`,
+        { referencedTable: "candidates" },
+      );
     }
     const from = (data.page - 1) * PAGE_SIZE;
-    const { data: rows, count, error } = await q
+    const {
+      data: rows,
+      count,
+      error,
+    } = await q
       .order("requested_at", { ascending: false })
       .order("id")
       .range(from, from + PAGE_SIZE - 1);
@@ -124,11 +146,15 @@ export const exportRequests = createServerFn({ method: "POST" })
       let q = context.supabase.from("refund_requests").select(REQUEST_SELECT);
       if (data.status !== "todos") q = q.eq("status", data.status);
       if (term !== "") {
-        q = q.or(`nome.ilike.%${term}%,cpf.ilike.%${term}%,matricula.ilike.%${term}%`, {
-          referencedTable: "candidates",
-        });
+        q = q.or(
+          `nome.ilike.%${term}%,cpf.ilike.%${term}%,matricula.ilike.%${term}%,documento_rg.ilike.%${term}%,edital.ilike.%${term}%`,
+          { referencedTable: "candidates" },
+        );
       }
-      const { data: rows, error } = await q.order("requested_at").order("id").range(from, from + step - 1);
+      const { data: rows, error } = await q
+        .order("requested_at")
+        .order("id")
+        .range(from, from + step - 1);
       if (error) throw new Error("Falha ao exportar os pedidos");
       const page = rows as RawRequest[];
       all.push(...page.map(toRow));
@@ -189,17 +215,29 @@ export const markPaid = createServerFn({ method: "POST" })
 // ---------- Planilha ----------
 
 const rowSchema = z.object({
-  cpf: z.string().regex(/^\d{11}$/).refine(isValidCpf),
+  edital: z.string().trim().min(1).max(100),
   matricula: z.string().trim().min(1).max(40),
   nome: z.string().trim().min(3).max(200),
-  celular: z.string().regex(/^55\d{11}$/),
+  documento_rg: z.string().max(120).nullable(),
+  cpf: z
+    .string()
+    .regex(/^\d{11}$/)
+    .refine(isValidCpf)
+    .nullable(),
+  celular: z
+    .string()
+    .regex(/^55\d{11}$/)
+    .nullable(),
+  celular_secundario: z.string().max(40).nullable(),
   email: z
     .string()
     .trim()
     .toLowerCase()
     .refine((v) => v === "" || isValidEmail(v)),
   cargo: z.string().max(200).nullable(),
-  valor_centavos: z.number().int().positive().max(100_000_000),
+  status_isencao: z.string().max(100).nullable(),
+  valor_centavos: z.number().int().min(0).max(100_000_000).nullable(),
+  valor: z.number().min(0).max(1_000_000).nullable(),
 });
 
 export const startImport = createServerFn({ method: "POST" })
@@ -236,26 +274,27 @@ export const importChunk = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const cpfs = data.rows.map((r) => r.cpf);
+    const editais = [...new Set(data.rows.map((r) => r.edital))];
+    const matriculas = [...new Set(data.rows.map((r) => r.matricula))];
     const { data: existing, error: exErr } = await context.supabase
       .from("candidates")
-      .select("cpf")
-      .in("cpf", cpfs);
+      .select("edital, matricula")
+      .in("edital", editais)
+      .in("matricula", matriculas);
     if (exErr) throw new Error("Falha ao conferir candidatos existentes");
-    const updated = existing.length;
+    const existingKeys = new Set(existing.map((e) => `${e.edital}\0${e.matricula}`));
+    const updated = data.rows.filter((r) => existingKeys.has(`${r.edital}\0${r.matricula}`)).length;
     const now = new Date().toISOString();
-    const { error } = await context.supabase
-      .from("candidates")
-      .upsert(
-        data.rows.map((r) => ({ ...r, import_id: data.importId, updated_at: now })),
-        { onConflict: "cpf" },
-      );
+    const { error } = await context.supabase.from("candidates").upsert(
+      data.rows.map((r) => ({ ...r, import_id: data.importId, updated_at: now })),
+      { onConflict: "edital,matricula" },
+    );
     if (error) {
       const dup = error.code === "23505";
       return {
         ok: false as const,
         error: dup
-          ? "Há matrícula neste lote que já pertence a outro CPF cadastrado. Corrija a planilha e envie de novo."
+          ? "Há inscrição (edital + matrícula) duplicada neste lote. Corrija a planilha e envie de novo."
           : "Não foi possível gravar este lote.",
       };
     }
@@ -301,7 +340,9 @@ export const listInvites = createServerFn({ method: "GET" })
 
 export const addInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ email: z.string().trim().toLowerCase().refine(isValidEmail) }).parse(d))
+  .inputValidator((d) =>
+    z.object({ email: z.string().trim().toLowerCase().refine(isValidEmail) }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
     const { error } = await context.supabase
