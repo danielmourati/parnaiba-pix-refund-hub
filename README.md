@@ -25,3 +25,13 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Endereço público no servidor próprio
+
+As chamadas protegidas validam a origem do navegador, inclusive quando um proxy encaminha a requisição para um endereço interno. O endereço atual da cópia própria é aceito por padrão. Para usar outro domínio ou porta, defina `APP_PUBLIC_ORIGIN` no ambiente do servidor, com protocolo, endereço e porta (se houver), sem caminho nem barra final, e reinicie o processo da aplicação. Exemplo para o endereço atual:
+
+```sh
+APP_PUBLIC_ORIGIN=http://2.25.246.246
+```
+
+O proxy deve preservar o cabeçalho `Host` do endereço público. A proteção contra chamadas de outros sites e a validação da conta e do papel de administrador permanecem ativas. Se a verificação falhar, a tela permite tentar novamente ou sair para fazer uma nova entrada; o servidor registra falhas de origem sem expor credenciais.

@@ -72,7 +72,19 @@ function AdminLayout() {
             <Loader2 className="h-6 w-6 animate-spin" />
           </div>
         ) : status.isError ? (
-          <p className="py-20 text-center text-sm text-destructive">Não foi possível verificar seu acesso. Recarregue a página.</p>
+          <div className="mx-auto max-w-md space-y-4 py-20 text-center">
+            <p className="text-sm text-destructive">Não foi possível verificar seu acesso.</p>
+            <p className="text-sm text-muted-foreground">
+              Tente novamente. Se o erro continuar no servidor próprio, confira o endereço público e as configurações de acesso do servidor.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => void status.refetch()} disabled={status.isFetching}>
+                {status.isFetching && <Loader2 className="animate-spin" />}
+                Tentar novamente
+              </Button>
+              <Button variant="outline" onClick={signOut}>Sair e entrar novamente</Button>
+            </div>
+          </div>
         ) : status.data.isAdmin ? (
           <Outlet />
         ) : (

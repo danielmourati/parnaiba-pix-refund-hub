@@ -42,3 +42,4 @@ use the editor.
 - Pure refund rules (CPF, PIX key, code validity, masking, spreadsheet rows) live in `src/lib/refund/validation.ts` with tests in `src/test/refund-validation.test.ts`. Why: shared by browser preview and server validation.
 - Official texts and contacts live in `src/lib/site-config.ts`. Why: placeholders are replaced in one file.
 - Sign-in route is `/admin/entrar`; protected pages live under `src/routes/_authenticated/admin/`. Why: the staff area sits at a separate address from the public lookup.
+- CSRF accepts only the request origin or the exact self-hosted public origin (`APP_PUBLIC_ORIGIN`, with the owner's current address as default); never trust forwarded headers. Why: HTTP IP deployments behind a proxy lack Fetch Metadata and otherwise reject legitimate RPCs.

@@ -2,6 +2,7 @@ import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/r
 
 import { renderErrorPage } from "./lib/error-page";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
+import { isTrustedRequestOrigin, SELF_HOSTED_ORIGIN } from "./lib/request-origin";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
   try {
@@ -23,6 +24,17 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
 // from cross-site requests.
 const csrfMiddleware = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
+  // HTTP IP deployments may lack Sec-Fetch-Site and reach an internal proxy URL.
+  // Trust only the exact configured public origin, never forwarded headers.
+  origin: (origin, ctx) => isTrustedRequestOrigin(
+    origin,
+    ctx.request.url,
+    process.env["APP_PUBLIC_ORIGIN"] || SELF_HOSTED_ORIGIN,
+  ),
+  failureResponse: () => {
+    console.error("[access] Origem da chamada bloqueada. Confira APP_PUBLIC_ORIGIN e o Host do proxy.");
+    return new Response("A origem da chamada não corresponde ao endereço público configurado no servidor.", { status: 403 });
+  },
 });
 
 // requestMiddleware runs on every request; functionMiddleware only on server functions, where
