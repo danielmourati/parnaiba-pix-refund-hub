@@ -4,9 +4,23 @@ export type AccessErrorKind = "origin" | "server-config" | "session" | "network"
 
 export type AccessErrorInfo = { kind: AccessErrorKind; explanation: string; detail: string };
 
+function extractErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof (error as { message: unknown }).message === "string"
+  ) {
+    return (error as { message: string }).message;
+  }
+  return "";
+}
+
 /** Turns the failure of the staff access check into a cause the server owner can act on. */
 export function describeAccessError(error: unknown, pageOrigin: string): AccessErrorInfo {
-  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const raw = extractErrorMessage(error);
   const detail = raw.replace(/\s+/g, " ").trim().slice(0, 240);
 
   if (raw.includes(ORIGIN_BLOCKED_MARKER)) {
@@ -35,13 +49,15 @@ export function describeAccessError(error: unknown, pageOrigin: string): AccessE
   if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(raw)) {
     return {
       kind: "network",
-      explanation: "A chamada não chegou ao servidor. Confira a conexão e se o proxy encaminha o caminho /_serverFn/ para a aplicação.",
+      explanation:
+        "A chamada não chegou ao servidor. Confira a conexão e se o proxy encaminha o caminho /_serverFn/ para a aplicação.",
       detail,
     };
   }
   return {
     kind: "unknown",
-    explanation: "O servidor respondeu com um erro inesperado. Confira o registro (log) da aplicação no servidor.",
+    explanation:
+      "O servidor respondeu com um erro inesperado. Confira o registro (log) da aplicação no servidor.",
     detail,
   };
 }

@@ -15,16 +15,31 @@ export async function assertAdmin(supabase: Client, userId: string): Promise<voi
 
 /** Dá o papel de administrador a quem entrou com um e-mail convidado. */
 export async function claimInvite(userId: string, email: string): Promise<boolean> {
-  const { data: invite } = await supabaseAdmin
+  const { data: invite, error: inviteError } = await supabaseAdmin
     .from("admin_invites")
     .select("id")
     .eq("email", email.toLowerCase())
     .maybeSingle();
+  if (inviteError) {
+    console.error("[admin] falha ao consultar convite de administrador", {
+      message: inviteError.message,
+    });
+    throw new Error(`Falha ao consultar convite de administrador: ${inviteError.message}`);
+  }
   if (!invite) return false;
-  const { error } = await supabaseAdmin
+  const { error: upsertError } = await supabaseAdmin
     .from("user_roles")
-    .upsert({ user_id: userId, role: "admin" }, { onConflict: "user_id,role", ignoreDuplicates: true });
-  return !error;
+    .upsert(
+      { user_id: userId, role: "admin" },
+      { onConflict: "user_id,role", ignoreDuplicates: true },
+    );
+  if (upsertError) {
+    console.error("[admin] falha ao ativar papel de administrador", {
+      message: upsertError.message,
+    });
+    throw new Error(`Falha ao ativar papel de administrador: ${upsertError.message}`);
+  }
+  return true;
 }
 
 export function one<T>(value: T | T[] | null | undefined): T | null {
