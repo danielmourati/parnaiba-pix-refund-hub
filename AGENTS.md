@@ -43,3 +43,4 @@ use the editor.
 - Official texts and contacts live in `src/lib/site-config.ts`. Why: placeholders are replaced in one file.
 - Sign-in route is `/admin/entrar`; protected pages live under `src/routes/_authenticated/admin/`. Why: the staff area sits at a separate address from the public lookup.
 - CSRF accepts only the request origin or the exact self-hosted public origin (`APP_PUBLIC_ORIGIN`, with the owner's current address as default); never trust forwarded headers. Why: HTTP IP deployments behind a proxy lack Fetch Metadata and otherwise reject legitimate RPCs.
+- The staff access-check error screen names its cause through `describeAccessError` (`src/lib/access-error.ts`), keyed on the `ORIGIN_BLOCKED_MARKER` the CSRF 403 body carries. Why: the self-hosted server is unreachable from Lovable, so the screen is the only diagnostic.

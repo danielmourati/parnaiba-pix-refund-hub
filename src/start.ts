@@ -2,7 +2,7 @@ import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/r
 
 import { renderErrorPage } from "./lib/error-page";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
-import { isTrustedRequestOrigin, SELF_HOSTED_ORIGIN } from "./lib/request-origin";
+import { isTrustedRequestOrigin, ORIGIN_BLOCKED_MARKER, SELF_HOSTED_ORIGIN } from "./lib/request-origin";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
   try {
@@ -31,9 +31,14 @@ const csrfMiddleware = createCsrfMiddleware({
     ctx.request.url,
     process.env["APP_PUBLIC_ORIGIN"] || SELF_HOSTED_ORIGIN,
   ),
-  failureResponse: () => {
-    console.error("[access] Origem da chamada bloqueada. Confira APP_PUBLIC_ORIGIN e o Host do proxy.");
-    return new Response("A origem da chamada não corresponde ao endereço público configurado no servidor.", { status: 403 });
+  failureResponse: (ctx) => {
+    // The Origin header is the caller's own value; echoing it lets the staff screen name the address to configure.
+    const origin = (ctx.request.headers.get("origin") ?? "ausente").slice(0, 200);
+    console.error(`[access] Origem da chamada bloqueada: ${origin}. Confira APP_PUBLIC_ORIGIN e o Host do proxy.`);
+    return new Response(`${ORIGIN_BLOCKED_MARKER} origem=${origin}`, {
+      status: 403,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
   },
 });
 

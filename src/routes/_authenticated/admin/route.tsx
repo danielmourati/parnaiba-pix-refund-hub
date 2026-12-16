@@ -6,6 +6,7 @@ import { Loader2, LogOut } from "lucide-react";
 import { BrandLogo, GovBar } from "@/components/site-chrome";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { describeAccessError } from "@/lib/access-error";
 import { getAdminStatus } from "@/lib/refund/admin.functions";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -72,19 +73,7 @@ function AdminLayout() {
             <Loader2 className="h-6 w-6 animate-spin" />
           </div>
         ) : status.isError ? (
-          <div className="mx-auto max-w-md space-y-4 py-20 text-center">
-            <p className="text-sm text-destructive">Não foi possível verificar seu acesso.</p>
-            <p className="text-sm text-muted-foreground">
-              Tente novamente. Se o erro continuar no servidor próprio, confira o endereço público e as configurações de acesso do servidor.
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button onClick={() => void status.refetch()} disabled={status.isFetching}>
-                {status.isFetching && <Loader2 className="animate-spin" />}
-                Tentar novamente
-              </Button>
-              <Button variant="outline" onClick={signOut}>Sair e entrar novamente</Button>
-            </div>
-          </div>
+          <AccessError error={status.error} retrying={status.isFetching} onRetry={() => void status.refetch()} onSignOut={signOut} />
         ) : status.data.isAdmin ? (
           <Outlet />
         ) : (
@@ -97,6 +86,28 @@ function AdminLayout() {
           </div>
         )}
       </main>
+    </div>
+  );
+}
+
+function AccessError(props: { error: unknown; retrying: boolean; onRetry: () => void; onSignOut: () => void }) {
+  const info = describeAccessError(props.error, typeof window === "undefined" ? "" : window.location.origin);
+  return (
+    <div className="mx-auto max-w-md space-y-4 py-20 text-center">
+      <p className="text-sm text-destructive">Não foi possível verificar seu acesso.</p>
+      <p className="text-sm text-muted-foreground">{info.explanation}</p>
+      {info.detail !== "" && (
+        <p className="rounded-md bg-muted px-3 py-2 text-left font-mono text-xs break-words text-muted-foreground">
+          Detalhe técnico: {info.detail}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button onClick={props.onRetry} disabled={props.retrying}>
+          {props.retrying && <Loader2 className="animate-spin" />}
+          Tentar novamente
+        </Button>
+        <Button variant="outline" onClick={props.onSignOut}>Sair e entrar novamente</Button>
+      </div>
     </div>
   );
 }

@@ -35,3 +35,5 @@ APP_PUBLIC_ORIGIN=http://2.25.246.246
 ```
 
 O proxy deve preservar o cabeçalho `Host` do endereço público. A proteção contra chamadas de outros sites e a validação da conta e do papel de administrador permanecem ativas. Se a verificação falhar, a tela permite tentar novamente ou sair para fazer uma nova entrada; o servidor registra falhas de origem sem expor credenciais.
+
+Se a tela da equipe mostrar "Não foi possível verificar seu acesso", ela informa a causa e um detalhe técnico: endereço não reconhecido (ajuste `APP_PUBLIC_ORIGIN`; aceita mais de um endereço separado por vírgula), variáveis `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` ausentes no ambiente de execução do servidor (as `VITE_*` só valem na compilação), sessão não aceita ou falha de conexão.
