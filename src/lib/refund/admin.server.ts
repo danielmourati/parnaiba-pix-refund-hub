@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { readServerEnv } from "@/lib/server-env";
 
 type Client = SupabaseClient<Database>;
 
@@ -15,6 +16,12 @@ export async function assertAdmin(supabase: Client, userId: string): Promise<voi
 
 /** Dá o papel de administrador a quem entrou com um e-mail convidado. */
 export async function claimInvite(userId: string, email: string): Promise<boolean> {
+  if (!readServerEnv("SUPABASE_SERVICE_ROLE_KEY")) {
+    console.warn(
+      "[admin] SUPABASE_SERVICE_ROLE_KEY ausente no servidor; reivindicação automática de convite ignorada.",
+    );
+    return false;
+  }
   const { data: invite, error: inviteError } = await supabaseAdmin
     .from("admin_invites")
     .select("id")

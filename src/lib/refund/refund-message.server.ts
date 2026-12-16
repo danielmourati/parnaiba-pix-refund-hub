@@ -2,6 +2,7 @@
 // Requer EVOLUTION_API_URL, EVOLUTION_INSTANCE e EVOLUTION_API_KEY no servidor;
 // se não estiverem configuradas, nada é enviado e quem chama recebe { sent: false }.
 import { CODE_TTL_MINUTES, formatBRL, formatDateBR, normalizeCelular } from "./validation";
+import { readServerEnv } from "@/lib/server-env";
 import { SITE } from "@/lib/site-config";
 
 const EVOLUTION_TIMEOUT_MS = 10_000;
@@ -13,9 +14,9 @@ type EvolutionConfig = {
 };
 
 function getEvolutionConfig(): EvolutionConfig | null {
-  const rawUrl = process.env["EVOLUTION_API_URL"]?.trim();
-  const instance = process.env["EVOLUTION_INSTANCE"]?.trim();
-  const apiKey = process.env["EVOLUTION_API_KEY"]?.trim();
+  const rawUrl = readServerEnv("EVOLUTION_API_URL");
+  const instance = readServerEnv("EVOLUTION_INSTANCE");
+  const apiKey = readServerEnv("EVOLUTION_API_KEY");
   if (!rawUrl || !instance || !apiKey) return null;
   return {
     url: rawUrl.replace(/\/+$/, ""),

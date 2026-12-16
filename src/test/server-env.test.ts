@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { fillPublicBackendEnv } from "@/lib/server-env";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  fillPublicBackendEnv,
+  readServerEnv,
+  readServerEnvMap,
+  setRuntimeEnv,
+} from "@/lib/server-env";
 
 describe("Public backend settings at runtime", () => {
   const built = {
@@ -20,5 +25,61 @@ describe("Public backend settings at runtime", () => {
     fillPublicBackendEnv(env, built);
     expect(env["SUPABASE_URL"]).toBe("https://runtime.example");
     expect(env["SUPABASE_SERVICE_ROLE_KEY"]).toBeUndefined();
+  });
+});
+
+describe("Multi-source server env lookup", () => {
+  afterEach(() => {
+    setRuntimeEnv(undefined);
+    delete (globalThis as Record<string, unknown>)["__env__"];
+  });
+
+  it("falls back from process.env to Worker runtime env, globalThis.__env__, and import.meta.env", () => {
+    setRuntimeEnv({ OTP_BRIDGE_SECRET: "  worker-secret-value-1234567890  " });
+    (globalThis as Record<string, unknown>)["__env__"] = {
+      OTP_BRIDGE_URL: "https://global.example/api/public/otp-bridge",
+    };
+
+    expect(
+      readServerEnv("OTP_BRIDGE_SECRET", {
+        processEnv: {},
+        metaEnv: { OTP_BRIDGE_SECRET: "meta-secret" },
+      }),
+    ).toBe("worker-secret-value-1234567890");
+
+    expect(
+      readServerEnv("OTP_BRIDGE_SECRET", {
+        processEnv: { OTP_BRIDGE_SECRET: "process-secret" },
+        metaEnv: { OTP_BRIDGE_SECRET: "meta-secret" },
+      }),
+    ).toBe("process-secret");
+
+    expect(readServerEnv("OTP_BRIDGE_URL", { processEnv: {}, metaEnv: {} })).toBe(
+      "https://global.example/api/public/otp-bridge",
+    );
+
+    expect(
+      readServerEnv("CUSTOM_META_ONLY", {
+        processEnv: {},
+        workerEnv: {},
+        metaEnv: { CUSTOM_META_ONLY: "from-meta" },
+      }),
+    ).toBe("from-meta");
+  });
+
+  it("builds a map of resolved keys", () => {
+    setRuntimeEnv({
+      OTP_BRIDGE_SECRET: "worker-secret",
+      OTP_BRIDGE_URL: "https://bridge.example/api/public/otp-bridge",
+    });
+    const map = readServerEnvMap(
+      ["SUPABASE_SERVICE_ROLE_KEY", "OTP_BRIDGE_SECRET", "OTP_BRIDGE_URL"],
+      { processEnv: {}, metaEnv: {} },
+    );
+    expect(map).toEqual({
+      SUPABASE_SERVICE_ROLE_KEY: undefined,
+      OTP_BRIDGE_SECRET: "worker-secret",
+      OTP_BRIDGE_URL: "https://bridge.example/api/public/otp-bridge",
+    });
   });
 });

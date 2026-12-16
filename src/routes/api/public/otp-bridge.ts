@@ -1,5 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { bridgeRequestSchema, isBridgeCallerAuthorized, isBridgeSecretConfigured } from "@/lib/refund/otp-bridge";
+import {
+  bridgeRequestSchema,
+  isBridgeCallerAuthorized,
+  isBridgeSecretConfigured,
+} from "@/lib/refund/otp-bridge";
+import { readServerEnv } from "@/lib/server-env";
 
 const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), {
@@ -13,7 +18,7 @@ export const Route = createFileRoute("/api/public/otp-bridge")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const secret = process.env["OTP_BRIDGE_SECRET"];
+        const secret = readServerEnv("OTP_BRIDGE_SECRET");
         if (!isBridgeSecretConfigured(secret)) return json({ error: "bridge_not_configured" }, 503);
         if (!(await isBridgeCallerAuthorized(request.headers.get("authorization"), secret))) {
           return json({ error: "unauthorized" }, 401);

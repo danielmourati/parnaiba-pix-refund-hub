@@ -8,6 +8,7 @@ import {
   sha256Hex,
   supabaseAdmin,
 } from "./refund.server";
+import { readServerEnv, readServerEnvMap } from "@/lib/server-env";
 import { sendRefundMessage } from "./refund-message.server";
 import {
   DEFAULT_OTP_BRIDGE_URL,
@@ -38,7 +39,11 @@ async function searchCandidate(data: QueryData) {
   const candidate = await findCandidate(data.query);
   if (!candidate) return { found: false as const };
   const request = await findRequest(candidate.id);
-  const status: RefundStatus = !request ? "sem_pedido" : request.status === "pago" ? "pago" : "solicitado";
+  const status: RefundStatus = !request
+    ? "sem_pedido"
+    : request.status === "pago"
+      ? "pago"
+      : "solicitado";
   return {
     found: true as const,
     nome: maskName(candidate.nome),
@@ -98,7 +103,11 @@ async function requestCode(data: QueryData) {
     await supabaseAdmin.from("verification_codes").delete().eq("id", row.id);
     return { ok: false as const, reason: "whatsapp_unavailable" as const };
   }
-  return { ok: true as const, celular: maskCelular(candidate.celular), validMinutes: CODE_TTL_MINUTES };
+  return {
+    ok: true as const,
+    celular: maskCelular(candidate.celular),
+    validMinutes: CODE_TTL_MINUTES,
+  };
 }
 
 async function verifyCode(data: z.infer<typeof verifyCodeInput>) {
@@ -114,11 +123,16 @@ async function verifyCode(data: z.infer<typeof verifyCodeInput>) {
     .maybeSingle();
   if (!row) return { ok: false as const, reason: "expired" as const, remaining: 0 };
 
-  const usable = checkCodeUsable({ expiresAt: row.expires_at, attempts: row.attempts, usedAt: row.used_at });
+  const usable = checkCodeUsable({
+    expiresAt: row.expires_at,
+    attempts: row.attempts,
+    usedAt: row.used_at,
+  });
   if (usable !== "ok") {
     return {
       ok: false as const,
-      reason: usable === "too_many_attempts" ? ("too_many_attempts" as const) : ("expired" as const),
+      reason:
+        usable === "too_many_attempts" ? ("too_many_attempts" as const) : ("expired" as const),
       remaining: 0,
     };
   }
@@ -178,8 +192,15 @@ async function submitPix(data: z.infer<typeof submitPixInput>) {
     .eq("candidate_id", candidate.id)
     .eq("session_token_hash", await sha256Hex(data.token))
     .maybeSingle();
-  if (!session?.session_expires_at || new Date(session.session_expires_at).getTime() <= Date.now()) {
-    return { ok: false as const, error: "Sua verificação expirou. Peça um novo código.", expired: true };
+  if (
+    !session?.session_expires_at ||
+    new Date(session.session_expires_at).getTime() <= Date.now()
+  ) {
+    return {
+      ok: false as const,
+      error: "Sua verificação expirou. Peça um novo código.",
+      expired: true,
+    };
   }
 
   const pix = validatePixKey(data.pixKeyType, data.pixKey, candidate.cpf);
@@ -237,7 +258,12 @@ async function submitPix(data: z.infer<typeof submitPixInput>) {
     console.error("[refund] falha ao enviar mensagem de pedido recebido", e);
   }
 
-  return { ok: true as const, protocolo, valorCentavos: candidate.valor_centavos, pixMasked: maskPixKey(pix.key) };
+  return {
+    ok: true as const,
+    protocolo,
+    valorCentavos: candidate.valor_centavos,
+    pixMasked: maskPixKey(pix.key),
+  };
 }
 
 /** The candidate operations, run against the database with the service client. */
@@ -249,18 +275,29 @@ type OpResult<K extends OpName> = Awaited<ReturnType<Ops[K]>>;
 
 /** True when this process has no service key and must ask the Lovable deployment to run the operation. */
 export function shouldUseBridge(env: Record<string, string | undefined>): boolean {
-  return !env["SUPABASE_SERVICE_ROLE_KEY"]?.trim() && isBridgeSecretConfigured(env["OTP_BRIDGE_SECRET"]);
+  return (
+    !env["SUPABASE_SERVICE_ROLE_KEY"]?.trim() && isBridgeSecretConfigured(env["OTP_BRIDGE_SECRET"])
+  );
 }
 
-async function callBridge<K extends OpName>(operation: K, data: Parameters<Ops[K]>[0]): Promise<OpResult<K>> {
-  const url = process.env["OTP_BRIDGE_URL"]?.trim() || DEFAULT_OTP_BRIDGE_URL;
+async function callBridge<K extends OpName>(
+  operation: K,
+  data: Parameters<Ops[K]>[0],
+  bridgeEnv?: Record<"OTP_BRIDGE_URL" | "OTP_BRIDGE_SECRET", string | undefined>,
+): Promise<OpResult<K>> {
+  const url =
+    bridgeEnv?.["OTP_BRIDGE_URL"]?.trim() ||
+    readServerEnv("OTP_BRIDGE_URL") ||
+    DEFAULT_OTP_BRIDGE_URL;
+  const secret =
+    bridgeEnv?.["OTP_BRIDGE_SECRET"]?.trim() ?? readServerEnv("OTP_BRIDGE_SECRET") ?? "";
   let response: Response;
   try {
     response = await fetch(url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${process.env["OTP_BRIDGE_SECRET"] ?? ""}`,
+        authorization: `Bearer ${secret}`,
       },
       body: JSON.stringify({ operation, data }),
       signal: AbortSignal.timeout(20_000),
@@ -270,15 +307,33 @@ async function callBridge<K extends OpName>(operation: K, data: Parameters<Ops[K
     throw new Error("Falha ao consultar o serviço de verificação");
   }
   if (!response.ok) {
-    console.error(`[otp-bridge] ${operation} respondeu HTTP ${response.status}. Confira OTP_BRIDGE_SECRET e OTP_BRIDGE_URL.`);
+    console.error(
+      `[otp-bridge] ${operation} respondeu HTTP ${response.status}. Confira OTP_BRIDGE_SECRET e OTP_BRIDGE_URL.`,
+    );
     throw new Error("Falha ao consultar o serviço de verificação");
   }
   return (await response.json()) as OpResult<K>;
 }
 
 /** Runs an operation locally, or through the bridge when the service key is absent (self-hosted copy). */
-export async function runRefundOp<K extends OpName>(operation: K, data: Parameters<Ops[K]>[0]): Promise<OpResult<K>> {
-  if (shouldUseBridge(process.env)) return callBridge(operation, data);
+export async function runRefundOp<K extends OpName>(
+  operation: K,
+  data: Parameters<Ops[K]>[0],
+): Promise<OpResult<K>> {
+  const env = readServerEnvMap([
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "OTP_BRIDGE_SECRET",
+    "OTP_BRIDGE_URL",
+  ]);
+  if (shouldUseBridge(env)) return callBridge(operation, data, env);
+  if (!env["SUPABASE_SERVICE_ROLE_KEY"]) {
+    console.error(
+      "[refund] nem SUPABASE_SERVICE_ROLE_KEY nem OTP_BRIDGE_SECRET configurados no ambiente do servidor",
+    );
+    throw new Error(
+      "Serviço de consulta indisponível: configure OTP_BRIDGE_SECRET ou SUPABASE_SERVICE_ROLE_KEY no servidor.",
+    );
+  }
   const run = refundOps[operation] as (d: Parameters<Ops[K]>[0]) => Promise<OpResult<K>>;
   return run(data);
 }
