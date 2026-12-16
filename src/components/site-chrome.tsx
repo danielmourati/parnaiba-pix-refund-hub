@@ -47,7 +47,7 @@ export function SplitScreen({
 }) {
   return (
     <div className="grid lg:min-h-screen lg:grid-cols-2">
-      <aside className="relative flex flex-col bg-primary px-6 pt-8 pb-10 text-primary-foreground lg:sticky lg:top-0 lg:h-screen lg:px-14 lg:py-12 xl:px-20">
+      <aside className="relative flex flex-col bg-gradient-to-br from-brand-deep via-primary to-brand-indigo px-6 pt-8 pb-10 text-primary-foreground lg:sticky lg:top-0 lg:h-screen lg:px-14 lg:py-12 xl:px-20">
         <Link to="/" className="block w-fit">
           <BrandLogo tone="branco" priority className="h-auto w-64 max-w-full sm:w-80" />
         </Link>
@@ -60,7 +60,9 @@ export function SplitScreen({
         {note && <p className="mt-8 text-xs leading-relaxed opacity-75 lg:mt-0">{note}</p>}
         <div className="absolute inset-x-0 bottom-0 h-1.5 bg-gold" />
       </aside>
-      <main className="flex flex-col justify-center bg-card px-6 py-10 lg:px-14 lg:py-12 xl:px-20">{children}</main>
+      <main className="flex flex-col justify-center bg-card px-6 py-10 lg:px-14 lg:py-12 xl:px-20">
+        {children}
+      </main>
     </div>
   );
 }
@@ -115,9 +117,12 @@ export function LgpdNotice() {
     <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-card shadow-card">
       <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
         <p className="text-muted-foreground">
-          Usamos apenas o armazenamento essencial ao funcionamento do sistema, conforme a Lei Geral de Proteção de
-          Dados (LGPD).{" "}
-          <Link to="/privacidade" className="font-medium text-primary underline-offset-4 hover:underline">
+          Usamos apenas o armazenamento essencial ao funcionamento do sistema, conforme a Lei Geral
+          de Proteção de Dados (LGPD).{" "}
+          <Link
+            to="/privacidade"
+            className="font-medium text-primary underline-offset-4 hover:underline"
+          >
             Saiba mais
           </Link>
           .
