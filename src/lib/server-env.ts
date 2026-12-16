@@ -126,6 +126,23 @@ export function readServerEnvMap<K extends string>(
   return out;
 }
 
+/** Returns only the binding/variable names visible in the Worker runtime env (never values). */
+export function listRuntimeEnvKeys(): string[] {
+  const names = new Set<string>();
+  const addKeys = (obj: Record<string, unknown> | null | undefined) => {
+    if (!obj) return;
+    for (const k of Object.keys(obj)) names.add(k);
+  };
+  const globalStore = getGlobalRuntimeStore();
+  addKeys(globalStore?.strings);
+  addKeys(globalStore?.raw);
+  const g = asRecord(globalThis);
+  addKeys(asRecord(g?.["__env__"]));
+  const cf = asRecord(g?.["cloudflare"]);
+  addKeys(asRecord(cf?.["env"]));
+  return Array.from(names).sort();
+}
+
 /**
  * Fills the missing public backend settings of the runtime environment from the values
  * compiled into the build (VITE_*). A value set at runtime always wins; secrets are never filled.

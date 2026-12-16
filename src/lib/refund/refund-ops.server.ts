@@ -8,10 +8,11 @@ import {
   sha256Hex,
   supabaseAdmin,
 } from "./refund.server";
-import { readServerEnv, readServerEnvMap } from "@/lib/server-env";
+import { listRuntimeEnvKeys, readServerEnv, readServerEnvMap } from "@/lib/server-env";
 import { sendRefundMessage } from "./refund-message.server";
 import {
   DEFAULT_OTP_BRIDGE_URL,
+  OTP_BRIDGE_MIN_SECRET_LENGTH,
   isBridgeSecretConfigured,
   type queryInput,
   type submitPixInput,
@@ -332,8 +333,13 @@ export async function runRefundOp<K extends OpName>(
   ]);
   if (shouldUseBridge(env)) return callBridge(operation, data, env);
   if (!env["SUPABASE_SERVICE_ROLE_KEY"]) {
+    const secretLen = env["OTP_BRIDGE_SECRET"]?.length ?? 0;
+    const reason =
+      secretLen > 0 && secretLen < OTP_BRIDGE_MIN_SECRET_LENGTH
+        ? `OTP_BRIDGE_SECRET curta (${secretLen} < ${OTP_BRIDGE_MIN_SECRET_LENGTH} chars)`
+        : "OTP_BRIDGE_SECRET ausente";
     console.error(
-      "[refund] nem SUPABASE_SERVICE_ROLE_KEY nem OTP_BRIDGE_SECRET configurados no ambiente do servidor",
+      `[refund] nem SUPABASE_SERVICE_ROLE_KEY nem OTP_BRIDGE_SECRET configurados (${reason}; chaves visíveis no Worker env: ${listRuntimeEnvKeys().join(", ") || "nenhuma"}). Com wrangler dev, use --env-file .dev.vars.`,
     );
     throw new Error(
       "Serviço de consulta indisponível: configure OTP_BRIDGE_SECRET ou SUPABASE_SERVICE_ROLE_KEY no servidor.",
