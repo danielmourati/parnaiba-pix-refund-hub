@@ -31,6 +31,7 @@ import { searchCandidate } from "@/lib/refund/refund.functions";
 import { SITE } from "@/lib/site-config";
 
 const TITLE = "Reembolso de Inscrições — Prefeitura de Parnaíba";
+const SHOW_OFFICIAL_NOTICE = false;
 const DESCRIPTION =
   "Consulte sua inscrição nos processos seletivos SEDUC e SEDESC cancelados pelo Município de Parnaíba e solicite a devolução da taxa via PIX.";
 
@@ -283,17 +284,19 @@ function Index() {
             ))}
           </ol>
 
-          <div className="mt-10 rounded-xl border-l-4 border-gold bg-warning-soft p-5">
-            <h3 className="font-semibold">Aviso oficial</h3>
-            <ul className="mt-2 space-y-1 text-sm text-foreground/80">
-              <li>Seletivos: {SITE.concurso}</li>
-              <li>Ato de cancelamento: {SITE.atoCancelamento}</li>
-              <li>Prazo para solicitar: {SITE.prazoPedido}</li>
-              <li>Prazo de pagamento: {SITE.prazoPagamento}</li>
-            </ul>
-            <h3 className="mt-4 font-semibold">Histórico</h3>
-            <p className="mt-1 text-sm leading-relaxed text-foreground/80">{SITE.historico}</p>
-          </div>
+          {SHOW_OFFICIAL_NOTICE && (
+            <div className="mt-10 rounded-xl border-l-4 border-gold bg-warning-soft p-5">
+              <h3 className="font-semibold">Aviso oficial</h3>
+              <ul className="mt-2 space-y-1 text-sm text-foreground/80">
+                <li>Seletivos: {SITE.concurso}</li>
+                <li>Ato de cancelamento: {SITE.atoCancelamento}</li>
+                <li>Prazo para solicitar: {SITE.prazoPedido}</li>
+                <li>Prazo de pagamento: {SITE.prazoPagamento}</li>
+              </ul>
+              <h3 className="mt-4 font-semibold">Histórico</h3>
+              <p className="mt-1 text-sm leading-relaxed text-foreground/80">{SITE.historico}</p>
+            </div>
+          )}
         </section>
 
         <section id="duvidas" className="scroll-mt-6 border-y bg-card">
