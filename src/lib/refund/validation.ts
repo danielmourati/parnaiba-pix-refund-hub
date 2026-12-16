@@ -97,6 +97,17 @@ export function formatOptionalBRL(centavos: number | null | undefined): string {
   return centavos == null ? "A confirmar" : formatBRL(centavos);
 }
 
+/** Verdadeiro quando o status de isenção da taxa foi DEFERIDO (não há taxa paga a devolver). */
+export function isIsencaoDeferida(statusIsencao: string | null | undefined): boolean {
+  if (!statusIsencao) return false;
+  const normalized = statusIsencao
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toUpperCase();
+  return /^DEFERID[OA]\b/.test(normalized);
+}
+
 export function formatDateBR(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split("-");
   return `${d ?? ""}/${m ?? ""}/${y ?? ""}`;

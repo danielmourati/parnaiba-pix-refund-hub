@@ -324,6 +324,158 @@ export const listImports = createServerFn({ method: "GET" })
     return { imports: data };
   });
 
+// ---------- Lista de candidatos ----------
+
+export type AdminCandidateRow = {
+  id: string;
+  edital: string;
+  matricula: string;
+  nome: string;
+  documentoRg: string | null;
+  cpf: string | null;
+  celular: string | null;
+  cargo: string | null;
+  statusIsencao: string | null;
+  valorCentavos: number | null;
+  refundStatus: "sem_pedido" | "solicitado" | "pago";
+  protocolo: string | null;
+  requestedAt: string | null;
+  paidAt: string | null;
+};
+
+type RawCandidateRefund = {
+  protocolo: string;
+  status: string;
+  requested_at: string;
+  paid_at: string | null;
+};
+
+type RawCandidateRow = {
+  id: string;
+  edital: string;
+  matricula: string;
+  nome: string;
+  documento_rg: string | null;
+  cpf: string | null;
+  celular: string | null;
+  cargo: string | null;
+  status_isencao: string | null;
+  valor_centavos: number | null;
+  refund_requests: RawCandidateRefund | RawCandidateRefund[] | null;
+};
+
+const CANDIDATE_LIST_BASE =
+  "id, edital, matricula, nome, documento_rg, cpf, celular, cargo, status_isencao, valor_centavos";
+
+function toCandidateRow(c: RawCandidateRow): AdminCandidateRow {
+  const req = one(c.refund_requests);
+  const refundStatus: AdminCandidateRow["refundStatus"] = !req
+    ? "sem_pedido"
+    : req.status === "pago"
+      ? "pago"
+      : "solicitado";
+  return {
+    id: c.id,
+    edital: c.edital,
+    matricula: c.matricula,
+    nome: c.nome,
+    documentoRg: c.documento_rg,
+    cpf: c.cpf,
+    celular: c.celular,
+    cargo: c.cargo,
+    statusIsencao: c.status_isencao,
+    valorCentavos: c.valor_centavos,
+    refundStatus,
+    protocolo: req?.protocolo ?? null,
+    requestedAt: req?.requested_at ?? null,
+    paidAt: req?.paid_at ?? null,
+  };
+}
+
+const candidateFilterSchema = z.object({
+  grupo: z.enum(["todos", "seduc", "sedesc"]).default("todos"),
+  reembolso: z.enum(["todos", "solicitado", "pago", "sem_pedido"]).default("todos"),
+  isencao: z.string().trim().max(60).default("todos"),
+  search: z.string().trim().max(80).default(""),
+  page: z.number().int().min(1).max(10_000).default(1),
+});
+
+export const listCandidates = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => candidateFilterSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const join =
+      data.reembolso === "solicitado" || data.reembolso === "pago"
+        ? "refund_requests!inner(protocolo, status, requested_at, paid_at)"
+        : "refund_requests(protocolo, status, requested_at, paid_at)";
+
+    let q = context.supabase
+      .from("candidates")
+      .select(`${CANDIDATE_LIST_BASE}, ${join}`, { count: "exact" });
+
+    if (data.grupo === "seduc") q = q.ilike("edital", "%SEDUC%");
+    else if (data.grupo === "sedesc") q = q.ilike("edital", "%SEDESC%");
+
+    if (data.reembolso === "solicitado" || data.reembolso === "pago") {
+      q = q.eq("refund_requests.status", data.reembolso);
+    } else if (data.reembolso === "sem_pedido") {
+      q = q.is("refund_requests", null);
+    }
+
+    if (data.isencao !== "todos" && data.isencao !== "") {
+      q = q.eq("status_isencao", data.isencao);
+    }
+
+    const term = cleanSearch(data.search);
+    if (term !== "") {
+      q = q.or(
+        `nome.ilike.%${term}%,cpf.ilike.%${term}%,matricula.ilike.%${term}%,documento_rg.ilike.%${term}%,cargo.ilike.%${term}%`,
+      );
+    }
+
+    const from = (data.page - 1) * PAGE_SIZE;
+    const [listRes, totalRes, seducRes, sedescRes, solRes, paidRes] = await Promise.all([
+      q
+        .order("edital", { ascending: true })
+        .order("nome", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1),
+      context.supabase.from("candidates").select("id", { count: "exact", head: true }),
+      context.supabase
+        .from("candidates")
+        .select("id", { count: "exact", head: true })
+        .ilike("edital", "%SEDUC%"),
+      context.supabase
+        .from("candidates")
+        .select("id", { count: "exact", head: true })
+        .ilike("edital", "%SEDESC%"),
+      context.supabase
+        .from("refund_requests")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "solicitado"),
+      context.supabase
+        .from("refund_requests")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pago"),
+    ]);
+
+    if (listRes.error) throw new Error("Falha ao carregar os candidatos");
+    const rows = (listRes.data as unknown as RawCandidateRow[]).map(toCandidateRow);
+    return {
+      rows,
+      total: listRes.count ?? 0,
+      pageSize: PAGE_SIZE,
+      counts: {
+        todos: totalRes.count ?? 0,
+        seduc: seducRes.count ?? 0,
+        sedesc: sedescRes.count ?? 0,
+        solicitados: solRes.count ?? 0,
+        pagos: paidRes.count ?? 0,
+      },
+    };
+  });
+
 // ---------- Equipe ----------
 
 export const listInvites = createServerFn({ method: "GET" })

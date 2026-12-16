@@ -1,6 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, Clock, Loader2, MessageCircle, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  MessageCircle,
+  ShieldCheck,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -43,6 +50,7 @@ export type SearchHit = {
   nome: string;
   documentoRg: string;
   statusIsencao: string | null;
+  isento: boolean;
   celular: string;
   valorCentavos: number | null;
   status: "sem_pedido" | "solicitado" | "pago";
@@ -150,6 +158,10 @@ export function RefundDialog({
       } else if (res.reason === "no_phone") {
         setNotice(
           "Não há celular no seu cadastro. Procure o atendimento da prefeitura para atualizar seus dados.",
+        );
+      } else if (res.reason === "exempt") {
+        setNotice(
+          "Seu pedido de isenção da taxa foi DEFERIDO. Como não houve pagamento de taxa, não há valor a reembolsar.",
         );
       } else if (res.reason === "already_paid") {
         setNotice("Este reembolso já foi pago.");
@@ -259,15 +271,20 @@ export function RefundDialog({
               )}
               <Row label="WhatsApp do cadastro" value={hit.celular} />
               {hit.statusIsencao && <Row label="Isenção" value={hit.statusIsencao} />}
-              <Row label="Valor a devolver" value={formatOptionalBRL(hit.valorCentavos)} />
+              <Row
+                label="Valor a devolver"
+                value={hit.isento ? "Não aplicável (isento)" : formatOptionalBRL(hit.valorCentavos)}
+              />
               <Row
                 label="Situação"
                 value={
-                  hit.status === "pago"
-                    ? `Pago em ${hit.paidAt ? formatDateBR(hit.paidAt) : "—"}`
-                    : hit.status === "solicitado"
-                      ? "Pedido recebido"
-                      : "Aguardando pedido"
+                  hit.isento
+                    ? "Isenção deferida (sem reembolso)"
+                    : hit.status === "pago"
+                      ? `Pago em ${hit.paidAt ? formatDateBR(hit.paidAt) : "—"}`
+                      : hit.status === "solicitado"
+                        ? "Pedido recebido"
+                        : "Aguardando pedido"
                 }
               />
               {hit.protocolo && <Row label="Protocolo" value={hit.protocolo} />}
@@ -279,7 +296,22 @@ export function RefundDialog({
               </Alert>
             )}
 
-            {hit.status === "pago" ? (
+            {hit.isento ? (
+              <div className="space-y-3">
+                <Alert className="border-amber-500/40 bg-warning-soft">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertTitle>Inscrição com isenção deferida</AlertTitle>
+                  <AlertDescription>
+                    Seu pedido de isenção da taxa de inscrição consta como <strong>DEFERIDO</strong>
+                    . Como não houve pagamento de taxa, esta inscrição não será reembolsada. Em caso
+                    de dúvida, procure o atendimento: {SITE.contato.telefone}.
+                  </AlertDescription>
+                </Alert>
+                <Button variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
+                  Fechar
+                </Button>
+              </div>
+            ) : hit.status === "pago" ? (
               <Alert className="border-success/30 bg-success-soft">
                 <CheckCircle2 className="h-4 w-4" />
                 <AlertTitle>Reembolso pago</AlertTitle>

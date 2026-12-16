@@ -30,6 +30,7 @@ import {
   SESSION_TTL_MINUTES,
   checkCodeUsable,
   formatCelular,
+  isIsencaoDeferida,
   maskCelular,
   maskName,
   maskPixKey,
@@ -71,6 +72,7 @@ async function searchCandidate(data: QueryData) {
     nome: maskName(candidate.nome),
     documentoRg: maskRg(candidate.documento_rg),
     statusIsencao: candidate.status_isencao,
+    isento: isIsencaoDeferida(candidate.status_isencao),
     celular: maskCelular(candidate.celular),
     valorCentavos: candidate.valor_centavos,
     status,
@@ -91,6 +93,9 @@ async function requestCode(data: QueryData, opts?: OpOptions) {
   if (!candidate) return { ok: false as const, reason: "not_found" as const };
   const request = await findRequest(candidate.id);
   if (request?.status === "pago") return { ok: false as const, reason: "already_paid" as const };
+  if (isIsencaoDeferida(candidate.status_isencao)) {
+    return { ok: false as const, reason: "exempt" as const };
+  }
   if (!candidate.celular) return { ok: false as const, reason: "no_phone" as const };
 
   const { data: last } = await supabaseAdmin
@@ -253,6 +258,12 @@ async function submitPix(data: z.infer<typeof submitPixInput>, opts?: OpOptions)
   const existing = await findRequest(candidate.id);
   if (existing?.status === "pago") {
     return { ok: false as const, error: "Este reembolso já foi pago e não pode ser alterado." };
+  }
+  if (isIsencaoDeferida(candidate.status_isencao)) {
+    return {
+      ok: false as const,
+      error: "Candidatos com pedido de isenção DEFERIDO não possuem taxa paga para reembolso.",
+    };
   }
 
   let protocolo: string;

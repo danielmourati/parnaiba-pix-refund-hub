@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkCodeUsable,
   formatCelular,
+  isIsencaoDeferida,
   isValidCpf,
   mapHeaders,
   maskCelular,
@@ -24,6 +25,20 @@ describe("CPF", () => {
     expect(isValidCpf("52998224726")).toBe(false);
     expect(isValidCpf("11111111111")).toBe(false);
     expect(isValidCpf("5299822472")).toBe(false);
+  });
+});
+
+describe("isenção deferida", () => {
+  it("identifica apenas status DEFERIDO/DEFERIDA e não confunde com INDEFERIDO", () => {
+    expect(isIsencaoDeferida("DEFERIDO")).toBe(true);
+    expect(isIsencaoDeferida(" deferido ")).toBe(true);
+    expect(isIsencaoDeferida("Deferida")).toBe(true);
+    expect(isIsencaoDeferida("DEFERIDO (CadÚnico)")).toBe(true);
+    expect(isIsencaoDeferida("INDEFERIDO")).toBe(false);
+    expect(isIsencaoDeferida("Não solicitou")).toBe(false);
+    expect(isIsencaoDeferida("CANCELADO")).toBe(false);
+    expect(isIsencaoDeferida("")).toBe(false);
+    expect(isIsencaoDeferida(null)).toBe(false);
   });
 });
 
