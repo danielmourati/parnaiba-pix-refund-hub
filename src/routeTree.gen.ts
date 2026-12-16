@@ -18,6 +18,7 @@ import { Route as AdminEntrarRouteImport } from './routes/admin.entrar'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as AuthenticatedAdminCandidatosRouteImport } from './routes/_authenticated/admin/candidatos'
 import { Route as AuthenticatedAdminEquipeRouteImport } from './routes/_authenticated/admin/equipe'
+import { Route as ApiPublicOtpBridgeRouteImport } from './routes/api/public/otp-bridge'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -65,6 +66,11 @@ const AuthenticatedAdminEquipeRoute =
     path: '/equipe',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
   } as any)
+const ApiPublicOtpBridgeRoute = ApiPublicOtpBridgeRouteImport.update({
+  id: '/api/public/otp-bridge',
+  path: '/api/public/otp-bridge',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -74,6 +80,7 @@ export interface FileRoutesByFullPath {
   '/admin/entrar': typeof AdminEntrarRoute
   '/admin/candidatos': typeof AuthenticatedAdminCandidatosRoute
   '/admin/equipe': typeof AuthenticatedAdminEquipeRoute
+  '/api/public/otp-bridge': typeof ApiPublicOtpBridgeRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
 }
 export interface FileRoutesByTo {
@@ -83,6 +90,7 @@ export interface FileRoutesByTo {
   '/admin/entrar': typeof AdminEntrarRoute
   '/admin/candidatos': typeof AuthenticatedAdminCandidatosRoute
   '/admin/equipe': typeof AuthenticatedAdminEquipeRoute
+  '/api/public/otp-bridge': typeof ApiPublicOtpBridgeRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
 }
 export interface FileRoutesById {
@@ -95,6 +103,7 @@ export interface FileRoutesById {
   '/admin/entrar': typeof AdminEntrarRoute
   '/_authenticated/admin/candidatos': typeof AuthenticatedAdminCandidatosRoute
   '/_authenticated/admin/equipe': typeof AuthenticatedAdminEquipeRoute
+  '/api/public/otp-bridge': typeof ApiPublicOtpBridgeRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
 }
 export interface FileRouteTypes {
@@ -107,6 +116,7 @@ export interface FileRouteTypes {
     | '/admin/entrar'
     | '/admin/candidatos'
     | '/admin/equipe'
+    | '/api/public/otp-bridge'
     | '/admin/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/admin/entrar'
     | '/admin/candidatos'
     | '/admin/equipe'
+    | '/api/public/otp-bridge'
     | '/admin'
   id:
     | '__root__'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/admin/entrar'
     | '/_authenticated/admin/candidatos'
     | '/_authenticated/admin/equipe'
+    | '/api/public/otp-bridge'
     | '/_authenticated/admin/'
   fileRoutesById: FileRoutesById
 }
@@ -136,6 +148,7 @@ export interface RootRouteChildren {
   PrivacidadeRoute: typeof PrivacidadeRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   AdminEntrarRoute: typeof AdminEntrarRoute
+  ApiPublicOtpBridgeRoute: typeof ApiPublicOtpBridgeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -203,6 +216,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminEquipeRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/api/public/otp-bridge': {
+      id: '/api/public/otp-bridge'
+      path: '/api/public/otp-bridge'
+      fullPath: '/api/public/otp-bridge'
+      preLoaderRoute: typeof ApiPublicOtpBridgeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -241,6 +261,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacidadeRoute: PrivacidadeRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   AdminEntrarRoute: AdminEntrarRoute,
+  ApiPublicOtpBridgeRoute: ApiPublicOtpBridgeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
