@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { claimInvite } from "@/lib/refund/admin.server";
+import { DEFAULT_OTP_BRIDGE_URL } from "@/lib/refund/otp-bridge";
 import { runRefundOp } from "@/lib/refund/refund-ops.server";
-import { setRuntimeEnv } from "@/lib/server-env";
+import { RUNTIME_ENV_SYMBOL, setRuntimeEnv } from "@/lib/server-env";
 
 const SECRET = "b".repeat(32);
 
 describe("Self-hosted runtime without SUPABASE_SERVICE_ROLE_KEY", () => {
   afterEach(() => {
     setRuntimeEnv(undefined);
+    delete (globalThis as Record<string, unknown>)["__env__"];
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -34,6 +36,32 @@ describe("Self-hosted runtime without SUPABASE_SERVICE_ROLE_KEY", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://bridge.example/api/public/otp-bridge");
     expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({
+      "content-type": "application/json",
+      authorization: `Bearer ${SECRET}`,
+    });
+  });
+
+  it("uses globalThis shared runtime env and DEFAULT_OTP_BRIDGE_URL across separate ESM chunks", async () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    vi.stubEnv("OTP_BRIDGE_SECRET", "");
+    vi.stubEnv("OTP_BRIDGE_URL", "");
+    setRuntimeEnv(undefined);
+    (globalThis as Record<PropertyKey, unknown>)[RUNTIME_ENV_SYMBOL] = {
+      strings: { OTP_BRIDGE_SECRET: SECRET },
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ found: false }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runRefundOp("searchCandidate", { query: "52998224725" });
+
+    expect(result).toEqual({ found: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(DEFAULT_OTP_BRIDGE_URL);
     expect(init.headers).toEqual({
       "content-type": "application/json",
       authorization: `Bearer ${SECRET}`,

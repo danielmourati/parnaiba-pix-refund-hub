@@ -274,7 +274,12 @@ type OpName = keyof Ops;
 type OpResult<K extends OpName> = Awaited<ReturnType<Ops[K]>>;
 
 /** True when this process has no service key and must ask the Lovable deployment to run the operation. */
-export function shouldUseBridge(env: Record<string, string | undefined>): boolean {
+export function shouldUseBridge(
+  env: Record<string, string | undefined> = readServerEnvMap([
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "OTP_BRIDGE_SECRET",
+  ]),
+): boolean {
   return (
     !env["SUPABASE_SERVICE_ROLE_KEY"]?.trim() && isBridgeSecretConfigured(env["OTP_BRIDGE_SECRET"])
   );
@@ -290,7 +295,7 @@ async function callBridge<K extends OpName>(
     readServerEnv("OTP_BRIDGE_URL") ||
     DEFAULT_OTP_BRIDGE_URL;
   const secret =
-    bridgeEnv?.["OTP_BRIDGE_SECRET"]?.trim() ?? readServerEnv("OTP_BRIDGE_SECRET") ?? "";
+    bridgeEnv?.["OTP_BRIDGE_SECRET"]?.trim() || readServerEnv("OTP_BRIDGE_SECRET") || "";
   let response: Response;
   try {
     response = await fetch(url, {

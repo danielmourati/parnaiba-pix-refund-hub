@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  RUNTIME_ENV_SYMBOL,
   fillPublicBackendEnv,
   readServerEnv,
   readServerEnvMap,
@@ -65,6 +66,30 @@ describe("Multi-source server env lookup", () => {
         metaEnv: { CUSTOM_META_ONLY: "from-meta" },
       }),
     ).toBe("from-meta");
+  });
+
+  it("persists runtime env on globalThis symbol for separate ESM chunks and supports getter-backed workerd env objects", () => {
+    const protoEnv = Object.create({
+      OTP_BRIDGE_SECRET: "  proto-secret-12345678901234567890  ",
+    }) as Record<string, unknown>;
+    setRuntimeEnv(protoEnv);
+
+    const g = globalThis as Record<PropertyKey, unknown>;
+    expect(g[RUNTIME_ENV_SYMBOL]).toBeDefined();
+
+    // Even though Object.entries(protoEnv) is empty, readServerEnv reads through the stored raw reference.
+    expect(readServerEnv("OTP_BRIDGE_SECRET", { processEnv: {}, metaEnv: {} })).toBe(
+      "proto-secret-12345678901234567890",
+    );
+
+    // Simulates another ESM chunk writing directly to the shared globalThis symbol without touching local module state.
+    setRuntimeEnv(undefined);
+    g[RUNTIME_ENV_SYMBOL] = {
+      strings: { OTP_BRIDGE_SECRET: "shared-chunk-secret-123456789012" },
+    };
+    expect(readServerEnv("OTP_BRIDGE_SECRET", { processEnv: {}, metaEnv: {} })).toBe(
+      "shared-chunk-secret-123456789012",
+    );
   });
 
   it("builds a map of resolved keys", () => {

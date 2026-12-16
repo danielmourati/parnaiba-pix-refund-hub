@@ -3,7 +3,15 @@ const PUBLIC_BACKEND_KEYS = ["SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"] as cons
 
 type Env = Record<string, string | undefined>;
 
-let workerRuntimeEnv: Env = {};
+/** Shared across ESM chunks (e.g. workerd with no_bundle: true) via globalThis. */
+export const RUNTIME_ENV_SYMBOL = Symbol.for("parnaiba.runtimeEnv");
+
+type StoredRuntimeEnv = {
+  strings: Env;
+  raw?: Record<string, unknown> | undefined;
+};
+
+let workerRuntimeEnv: StoredRuntimeEnv = { strings: {} };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
@@ -14,24 +22,53 @@ function readFromRecord(
   key: string,
 ): string | undefined {
   if (!source) return undefined;
-  const raw = source[key];
+  let raw: unknown;
+  try {
+    raw = source[key];
+  } catch {
+    return undefined;
+  }
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
   return trimmed !== "" ? trimmed : undefined;
 }
 
-/** Captures string bindings from the Cloudflare Worker / Nitro `fetch(request, env, ctx)` env object. */
+function getGlobalRuntimeStore(): StoredRuntimeEnv | null {
+  const g = globalThis as Record<PropertyKey, unknown>;
+  const existing = g[RUNTIME_ENV_SYMBOL];
+  if (typeof existing === "object" && existing !== null && "strings" in existing) {
+    return existing as StoredRuntimeEnv;
+  }
+  return null;
+}
+
+function setGlobalRuntimeStore(store: StoredRuntimeEnv | null): void {
+  const g = globalThis as Record<PropertyKey, unknown>;
+  if (store === null) {
+    delete g[RUNTIME_ENV_SYMBOL];
+  } else {
+    g[RUNTIME_ENV_SYMBOL] = store;
+  }
+}
+
+/**
+ * Captures string bindings from the Cloudflare Worker / Nitro `env` object into both
+ * module state and a shared `globalThis` symbol so separate ESM chunks see the same values.
+ */
 export function setRuntimeEnv(env: unknown): void {
   const record = asRecord(env);
   if (!record) {
-    workerRuntimeEnv = {};
+    workerRuntimeEnv = { strings: {} };
+    setGlobalRuntimeStore(null);
     return;
   }
-  const next: Env = {};
+  const strings: Env = {};
   for (const [k, v] of Object.entries(record)) {
-    if (typeof v === "string") next[k] = v;
+    if (typeof v === "string") strings[k] = v;
   }
-  workerRuntimeEnv = next;
+  const stored: StoredRuntimeEnv = { strings, raw: record };
+  workerRuntimeEnv = stored;
+  setGlobalRuntimeStore(stored);
 }
 
 export type ReadServerEnvOverrides = {
@@ -41,8 +78,8 @@ export type ReadServerEnvOverrides = {
 };
 
 /**
- * Reads a server-side variable checking `process.env`, the Cloudflare Worker / runtime `env`
- * captured in `src/server.ts`, Nitro/Cloudflare global env bags, and `import.meta.env`.
+ * Reads a server-side variable checking `process.env`, the shared `globalThis` runtime env
+ * symbol, module runtime env, Nitro/Cloudflare global env bags, and `import.meta.env`.
  */
 export function readServerEnv(key: string, overrides?: ReadServerEnvOverrides): string | undefined {
   const processBag =
@@ -50,9 +87,21 @@ export function readServerEnv(key: string, overrides?: ReadServerEnvOverrides): 
   const fromProcess = readFromRecord(processBag, key);
   if (fromProcess !== undefined) return fromProcess;
 
-  const workerBag = overrides?.workerEnv ?? workerRuntimeEnv;
-  const fromWorker = readFromRecord(workerBag, key);
-  if (fromWorker !== undefined) return fromWorker;
+  if (overrides?.workerEnv) {
+    const fromOverrideWorker = readFromRecord(overrides.workerEnv, key);
+    if (fromOverrideWorker !== undefined) return fromOverrideWorker;
+  } else {
+    const globalStore = getGlobalRuntimeStore();
+    const fromGlobalStrings = readFromRecord(globalStore?.strings, key);
+    if (fromGlobalStrings !== undefined) return fromGlobalStrings;
+    const fromGlobalRaw = readFromRecord(globalStore?.raw, key);
+    if (fromGlobalRaw !== undefined) return fromGlobalRaw;
+
+    const fromModuleStrings = readFromRecord(workerRuntimeEnv.strings, key);
+    if (fromModuleStrings !== undefined) return fromModuleStrings;
+    const fromModuleRaw = readFromRecord(workerRuntimeEnv.raw, key);
+    if (fromModuleRaw !== undefined) return fromModuleRaw;
+  }
 
   const g = asRecord(globalThis);
   const fromGlobalEnv = readFromRecord(asRecord(g?.["__env__"]), key);
