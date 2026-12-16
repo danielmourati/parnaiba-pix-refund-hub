@@ -346,6 +346,13 @@ function Index() {
           query={searched}
           hit={hit}
           onChanged={() => search.mutate({ query: searched, edital: hit.edital })}
+          onNewSearch={() => {
+            setQuery("");
+            setSearched("");
+            setHit(null);
+            setChoices([]);
+            setNotFound(false);
+          }}
         />
       )}
     </div>

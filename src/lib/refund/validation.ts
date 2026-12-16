@@ -87,6 +87,12 @@ export function maskRg(rg: string | null): string {
   return `${digits.slice(0, 2)}***${digits.slice(-2)}`;
 }
 
+export function maskCpf(cpf: string | null): string | null {
+  const d = onlyDigits(cpf ?? "");
+  if (d.length !== 11) return null;
+  return `${d.slice(0, 3)}.***.***-${d.slice(9)}`;
+}
+
 export function formatBRL(centavos: number): string {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     centavos / 100,
@@ -97,7 +103,7 @@ export function formatOptionalBRL(centavos: number | null | undefined): string {
   return centavos == null ? "A confirmar" : formatBRL(centavos);
 }
 
-/** Verdadeiro quando o status de isenção da taxa foi DEFERIDO (não há taxa paga a devolver). */
+/** Verdadeiro quando o status de isenção da taxa é ISENTO/ISENTA ou DEFERIDO/DEFERIDA (não há taxa paga a devolver). */
 export function isIsencaoDeferida(statusIsencao: string | null | undefined): boolean {
   if (!statusIsencao) return false;
   const normalized = statusIsencao
@@ -105,7 +111,7 @@ export function isIsencaoDeferida(statusIsencao: string | null | undefined): boo
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toUpperCase();
-  return /^DEFERID[OA]\b/.test(normalized);
+  return /^(ISENT[OA]|DEFERID[OA])\b/.test(normalized);
 }
 
 export function formatDateBR(iso: string): string {

@@ -32,6 +32,7 @@ import {
   formatCelular,
   isIsencaoDeferida,
   maskCelular,
+  maskCpf,
   maskName,
   maskPixKey,
   maskRg,
@@ -65,14 +66,19 @@ async function searchCandidate(data: QueryData) {
     : request.status === "pago"
       ? "pago"
       : "solicitado";
+  const isExempt = isIsencaoDeferida(candidate.status_isencao);
   return {
     found: true as const,
     edital: candidate.edital,
     matricula: candidate.matricula,
     nome: maskName(candidate.nome),
+    cargo: candidate.cargo,
+    cpf: maskCpf(candidate.cpf),
     documentoRg: maskRg(candidate.documento_rg),
     statusIsencao: candidate.status_isencao,
-    isento: isIsencaoDeferida(candidate.status_isencao),
+    isExempt,
+    eligibleForRefund: !isExempt,
+    isento: isExempt,
     celular: maskCelular(candidate.celular),
     valorCentavos: candidate.valor_centavos,
     status,
@@ -159,6 +165,9 @@ async function requestCode(data: QueryData, opts?: OpOptions) {
 async function verifyCode(data: z.infer<typeof verifyCodeInput>) {
   const candidate = await findCandidate(data.query, data.edital);
   if (!candidate) return { ok: false as const, reason: "invalid" as const, remaining: 0 };
+  if (isIsencaoDeferida(candidate.status_isencao)) {
+    return { ok: false as const, reason: "exempt" as const, remaining: 0 };
+  }
 
   const { data: row } = await supabaseAdmin
     .from("verification_codes")
@@ -262,7 +271,8 @@ async function submitPix(data: z.infer<typeof submitPixInput>, opts?: OpOptions)
   if (isIsencaoDeferida(candidate.status_isencao)) {
     return {
       ok: false as const,
-      error: "Candidatos com pedido de isenção DEFERIDO não possuem taxa paga para reembolso.",
+      error:
+        "Este candidato obteve deferimento no pedido de isenção da taxa de inscrição e não tem direito ao reembolso.",
     };
   }
 

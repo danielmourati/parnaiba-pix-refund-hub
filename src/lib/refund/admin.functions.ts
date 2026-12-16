@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdmin, claimInvite, isAdmin, one } from "./admin.server";
 import { sendRefundMessage } from "./refund-message.server";
-import { isValidCpf, isValidEmail, maskPixKey } from "./validation";
+import { isIsencaoDeferida, isValidCpf, isValidEmail, maskPixKey } from "./validation";
 
 const PAGE_SIZE = 50;
 const REQUEST_SELECT =
@@ -24,6 +24,7 @@ export type AdminRequestRow = {
   matricula: string;
   celular: string | null;
   statusIsencao: string | null;
+  isExempt: boolean;
   valorCentavos: number | null;
 };
 
@@ -65,6 +66,7 @@ function toRow(r: RawRequest): AdminRequestRow {
     matricula: c?.matricula ?? "",
     celular: c?.celular ?? null,
     statusIsencao: c?.status_isencao ?? null,
+    isExempt: isIsencaoDeferida(c?.status_isencao),
     valorCentavos: c?.valor_centavos ?? null,
   };
 }
@@ -336,6 +338,7 @@ export type AdminCandidateRow = {
   celular: string | null;
   cargo: string | null;
   statusIsencao: string | null;
+  isExempt: boolean;
   valorCentavos: number | null;
   refundStatus: "sem_pedido" | "solicitado" | "pago";
   protocolo: string | null;
@@ -384,6 +387,7 @@ function toCandidateRow(c: RawCandidateRow): AdminCandidateRow {
     celular: c.celular,
     cargo: c.cargo,
     statusIsencao: c.status_isencao,
+    isExempt: isIsencaoDeferida(c.status_isencao),
     valorCentavos: c.valor_centavos,
     refundStatus,
     protocolo: req?.protocolo ?? null,
@@ -394,7 +398,7 @@ function toCandidateRow(c: RawCandidateRow): AdminCandidateRow {
 
 const candidateFilterSchema = z.object({
   grupo: z.enum(["todos", "seduc", "sedesc"]).default("todos"),
-  reembolso: z.enum(["todos", "solicitado", "pago", "sem_pedido"]).default("todos"),
+  reembolso: z.enum(["todos", "solicitado", "pago", "sem_pedido", "isento"]).default("todos"),
   isencao: z.string().trim().max(60).default("todos"),
   search: z.string().trim().max(80).default(""),
   page: z.number().int().min(1).max(10_000).default(1),
@@ -421,6 +425,8 @@ export const listCandidates = createServerFn({ method: "POST" })
       q = q.eq("refund_requests.status", data.reembolso);
     } else if (data.reembolso === "sem_pedido") {
       q = q.is("refund_requests", null);
+    } else if (data.reembolso === "isento") {
+      q = q.or("status_isencao.ilike.ISENT%,status_isencao.ilike.DEFERID%");
     }
 
     if (data.isencao !== "todos" && data.isencao !== "") {
@@ -435,7 +441,7 @@ export const listCandidates = createServerFn({ method: "POST" })
     }
 
     const from = (data.page - 1) * PAGE_SIZE;
-    const [listRes, totalRes, seducRes, sedescRes, solRes, paidRes] = await Promise.all([
+    const [listRes, totalRes, seducRes, sedescRes, solRes, paidRes, exemptRes] = await Promise.all([
       q
         .order("edital", { ascending: true })
         .order("nome", { ascending: true })
@@ -458,6 +464,10 @@ export const listCandidates = createServerFn({ method: "POST" })
         .from("refund_requests")
         .select("id", { count: "exact", head: true })
         .eq("status", "pago"),
+      context.supabase
+        .from("candidates")
+        .select("id", { count: "exact", head: true })
+        .or("status_isencao.ilike.ISENT%,status_isencao.ilike.DEFERID%"),
     ]);
 
     if (listRes.error) throw new Error("Falha ao carregar os candidatos");
@@ -472,6 +482,7 @@ export const listCandidates = createServerFn({ method: "POST" })
         sedesc: sedescRes.count ?? 0,
         solicitados: solRes.count ?? 0,
         pagos: paidRes.count ?? 0,
+        isentos: exemptRes.count ?? 0,
       },
     };
   });

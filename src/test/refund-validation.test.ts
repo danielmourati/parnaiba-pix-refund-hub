@@ -6,6 +6,7 @@ import {
   isValidCpf,
   mapHeaders,
   maskCelular,
+  maskCpf,
   maskName,
   maskRg,
   normalizeCelular,
@@ -29,7 +30,10 @@ describe("CPF", () => {
 });
 
 describe("isenção deferida", () => {
-  it("identifica apenas status DEFERIDO/DEFERIDA e não confunde com INDEFERIDO", () => {
+  it("identifica ISENTO/ISENTA e DEFERIDO/DEFERIDA e não confunde com INDEFERIDO", () => {
+    expect(isIsencaoDeferida("ISENTO")).toBe(true);
+    expect(isIsencaoDeferida(" isento ")).toBe(true);
+    expect(isIsencaoDeferida("Isenta")).toBe(true);
     expect(isIsencaoDeferida("DEFERIDO")).toBe(true);
     expect(isIsencaoDeferida(" deferido ")).toBe(true);
     expect(isIsencaoDeferida("Deferida")).toBe(true);
@@ -43,10 +47,12 @@ describe("isenção deferida", () => {
 });
 
 describe("dados ocultos na busca", () => {
-  it("oculta nome, celular e RG", () => {
+  it("oculta nome, celular, CPF e RG", () => {
     expect(maskName("Maria Souza")).toBe("Ma*** So***");
     expect(maskCelular("5586999990012")).toBe("(86) 9****-**12");
     expect(maskCelular(null)).toBe("não informado");
+    expect(maskCpf("52998224725")).toBe("529.***.***-25");
+    expect(maskCpf(null)).toBeNull();
     expect(maskRg("RG 3164583 SSP PI")).toBe("31***83");
     expect(maskRg(null)).toBe("não informado");
   });

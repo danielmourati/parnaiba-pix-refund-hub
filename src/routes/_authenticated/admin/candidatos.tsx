@@ -1,7 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CheckCircle2, Clock, FileSpreadsheet, Loader2, Search, Upload, X } from "lucide-react";
+import {
+  Ban,
+  CheckCircle2,
+  Clock,
+  FileSpreadsheet,
+  Loader2,
+  Search,
+  Upload,
+  X,
+} from "lucide-react";
 import { Fragment, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -48,7 +57,7 @@ export const Route = createFileRoute("/_authenticated/admin/candidatos")({
 const CHUNK = 300;
 
 type GrupoFilter = "todos" | "seduc" | "sedesc";
-type ReembolsoFilter = "todos" | "solicitado" | "pago" | "sem_pedido";
+type ReembolsoFilter = "todos" | "solicitado" | "pago" | "sem_pedido" | "isento";
 
 function groupBadgeLabel(edital: string): "SEDUC" | "SEDESC" | null {
   const upper = edital.toUpperCase();
@@ -58,6 +67,17 @@ function groupBadgeLabel(edital: string): "SEDUC" | "SEDESC" | null {
 }
 
 function RefundBadge({ row }: { row: AdminCandidateRow }) {
+  if (row.isExempt) {
+    return (
+      <Badge
+        variant="secondary"
+        className="border border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+      >
+        <Ban className="mr-1 h-3 w-3" />
+        Isento / Sem direito a reembolso
+      </Badge>
+    );
+  }
   if (row.refundStatus === "pago") {
     return (
       <div className="space-y-1">
@@ -118,13 +138,13 @@ function Candidatos() {
     placeholderData: (prev) => prev,
   });
 
-  const rows = candidates.data?.rows ?? [];
   const total = candidates.data?.total ?? 0;
   const pageSize = candidates.data?.pageSize ?? 50;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const counts = candidates.data?.counts;
 
   const groupedRows = useMemo(() => {
+    const rows = candidates.data?.rows ?? [];
     const groups: { edital: string; items: AdminCandidateRow[] }[] = [];
     for (const r of rows) {
       const label = r.edital || "Sem edital";
@@ -133,7 +153,7 @@ function Candidatos() {
       else groups.push({ edital: label, items: [r] });
     }
     return groups;
-  }, [rows]);
+  }, [candidates.data?.rows]);
 
   const hasFilters =
     grupo !== "todos" || reembolso !== "todos" || isencao !== "todos" || search !== "";
@@ -225,6 +245,9 @@ function Candidatos() {
               <Badge className="bg-success text-success-foreground hover:bg-success">
                 Pagos: {counts.pagos}
               </Badge>
+              <Badge variant="outline" className="text-muted-foreground">
+                Isentos: {counts.isentos}
+              </Badge>
             </div>
           )}
         </div>
@@ -279,6 +302,7 @@ function Candidatos() {
               <SelectItem value="solicitado">Reembolso solicitado</SelectItem>
               <SelectItem value="pago">Reembolso pago</SelectItem>
               <SelectItem value="sem_pedido">Sem pedido</SelectItem>
+              <SelectItem value="isento">Isento / Sem direito</SelectItem>
             </SelectContent>
           </Select>
 
@@ -294,6 +318,7 @@ function Candidatos() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="todos">Todas as isenções</SelectItem>
+              <SelectItem value="ISENTO">ISENTO</SelectItem>
               <SelectItem value="DEFERIDO">DEFERIDO</SelectItem>
               <SelectItem value="Não solicitou">Não solicitou</SelectItem>
               <SelectItem value="INDEFERIDO">INDEFERIDO</SelectItem>

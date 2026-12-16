@@ -48,8 +48,12 @@ export type SearchHit = {
   edital: string;
   matricula: string;
   nome: string;
+  cargo: string | null;
+  cpf: string | null;
   documentoRg: string;
   statusIsencao: string | null;
+  isExempt: boolean;
+  eligibleForRefund: boolean;
   isento: boolean;
   celular: string;
   valorCentavos: number | null;
@@ -106,12 +110,14 @@ export function RefundDialog({
   query,
   hit,
   onChanged,
+  onNewSearch,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   query: string;
   hit: SearchHit;
   onChanged: () => void;
+  onNewSearch?: () => void;
 }) {
   const [step, setStep] = useState<Step>("result");
   const [notice, setNotice] = useState<string | null>(null);
@@ -161,7 +167,7 @@ export function RefundDialog({
         );
       } else if (res.reason === "exempt") {
         setNotice(
-          "Seu pedido de isenção da taxa foi DEFERIDO. Como não houve pagamento de taxa, não há valor a reembolsar.",
+          "Este candidato obteve deferimento no pedido de isenção da taxa de inscrição e, portanto, não houve pagamento a restituir, não tendo direito ao reembolso.",
         );
       } else if (res.reason === "already_paid") {
         setNotice("Este reembolso já foi pago.");
@@ -189,7 +195,11 @@ export function RefundDialog({
         return;
       }
       setCode("");
-      if (res.reason === "invalid") {
+      if (res.reason === "exempt") {
+        setNotice(
+          "Este candidato obteve deferimento no pedido de isenção da taxa de inscrição e não tem direito ao reembolso.",
+        );
+      } else if (res.reason === "invalid") {
         setNotice(`Código incorreto. Você ainda tem ${res.remaining} tentativa(s).`);
       } else if (res.reason === "too_many_attempts") {
         setNotice("Muitas tentativas erradas. Peça um novo código.");
@@ -266,20 +276,26 @@ export function RefundDialog({
               {hit.edital && <Row label="Edital" value={hit.edital} />}
               <Row label="Inscrição" value={hit.matricula} />
               <Row label="Candidato" value={hit.nome} />
+              {hit.cargo && <Row label="Cargo" value={hit.cargo} />}
+              {hit.cpf && <Row label="CPF" value={hit.cpf} />}
               {hit.documentoRg !== "não informado" && (
                 <Row label="Documento RG" value={hit.documentoRg} />
               )}
-              <Row label="WhatsApp do cadastro" value={hit.celular} />
+              {!hit.isExempt && <Row label="WhatsApp do cadastro" value={hit.celular} />}
               {hit.statusIsencao && <Row label="Isenção" value={hit.statusIsencao} />}
               <Row
                 label="Valor a devolver"
-                value={hit.isento ? "Não aplicável (isento)" : formatOptionalBRL(hit.valorCentavos)}
+                value={
+                  hit.isExempt
+                    ? "Sem valor a restituir (isento)"
+                    : formatOptionalBRL(hit.valorCentavos)
+                }
               />
               <Row
                 label="Situação"
                 value={
-                  hit.isento
-                    ? "Isenção deferida (sem reembolso)"
+                  hit.isExempt
+                    ? "Isento / Sem direito a reembolso"
                     : hit.status === "pago"
                       ? `Pago em ${hit.paidAt ? formatDateBR(hit.paidAt) : "—"}`
                       : hit.status === "solicitado"
@@ -296,19 +312,25 @@ export function RefundDialog({
               </Alert>
             )}
 
-            {hit.isento ? (
+            {hit.isExempt || !hit.eligibleForRefund ? (
               <div className="space-y-3">
                 <Alert className="border-amber-500/40 bg-warning-soft">
                   <AlertTriangle className="h-4 w-4" />
-                  <AlertTitle>Inscrição com isenção deferida</AlertTitle>
+                  <AlertTitle>Inscrição isenta — sem direito a reembolso</AlertTitle>
                   <AlertDescription>
-                    Seu pedido de isenção da taxa de inscrição consta como <strong>DEFERIDO</strong>
-                    . Como não houve pagamento de taxa, esta inscrição não será reembolsada. Em caso
-                    de dúvida, procure o atendimento: {SITE.contato.telefone}.
+                    Este candidato obteve deferimento no pedido de isenção da taxa de inscrição e,
+                    portanto, não houve pagamento a restituir, não tendo direito ao reembolso.
                   </AlertDescription>
                 </Alert>
-                <Button variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
-                  Fechar
+                <Button
+                  className="w-full"
+                  size="lg"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onNewSearch?.();
+                  }}
+                >
+                  Fazer nova consulta
                 </Button>
               </div>
             ) : hit.status === "pago" ? (
