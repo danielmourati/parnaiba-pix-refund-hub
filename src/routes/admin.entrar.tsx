@@ -7,7 +7,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { SITE } from "@/lib/site-config";
 
@@ -15,10 +14,16 @@ export const Route = createFileRoute("/admin/entrar")({
   head: () => ({
     meta: [
       { title: "Área restrita — Reembolso de Inscrições" },
-      { name: "description", content: "Acesso da equipe da Prefeitura de Parnaíba à gestão dos reembolsos." },
+      {
+        name: "description",
+        content: "Acesso da equipe da Prefeitura de Parnaíba à gestão dos reembolsos.",
+      },
       { name: "robots", content: "noindex" },
       { property: "og:title", content: "Área restrita — Reembolso de Inscrições" },
-      { property: "og:description", content: "Acesso da equipe da Prefeitura de Parnaíba à gestão dos reembolsos." },
+      {
+        property: "og:description",
+        content: "Acesso da equipe da Prefeitura de Parnaíba à gestão dos reembolsos.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -26,7 +31,7 @@ export const Route = createFileRoute("/admin/entrar")({
   component: Entrar,
 });
 
-type Mode = "entrar" | "primeiro" | "esqueci";
+type Mode = "entrar" | "esqueci";
 
 function Entrar() {
   const navigate = useNavigate();
@@ -55,22 +60,6 @@ function Entrar() {
           return;
         }
         await navigate({ to: "/admin" });
-      } else if (mode === "primeiro") {
-        if (password.length < 8) {
-          setError("A senha precisa ter pelo menos 8 caracteres.");
-          return;
-        }
-        const { data, error: err } = await supabase.auth.signUp({
-          email: mail,
-          password,
-          options: { emailRedirectTo: `${window.location.origin}/admin/entrar` },
-        });
-        if (err) {
-          setError("Não foi possível criar a conta. Confira o e-mail e a senha.");
-          return;
-        }
-        if (data.session) await navigate({ to: "/admin" });
-        else setInfo("Enviamos um link de confirmação para o seu e-mail. Depois de confirmar, volte e entre com sua senha.");
       } else {
         const { error: err } = await supabase.auth.resetPasswordForEmail(mail, {
           redirectTo: `${window.location.origin}/reset-password`,
@@ -90,72 +79,70 @@ function Entrar() {
       note={SITE.concurso}
     >
       <div className="mx-auto w-full max-w-sm">
-          <h2 className="text-2xl font-bold tracking-tight">Área restrita</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Acesso exclusivo da equipe da prefeitura.</p>
+        <h2 className="text-2xl font-bold tracking-tight">Área restrita</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {mode === "esqueci"
+            ? "Informe seu e-mail cadastrado para receber o link de nova senha."
+            : "Acesso exclusivo da equipe da prefeitura."}
+        </p>
 
-          {mode !== "esqueci" && (
-            <Tabs value={mode} onValueChange={(v) => { setMode(v as Mode); setError(null); setInfo(null); }} className="mt-6">
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="entrar">Entrar</TabsTrigger>
-                <TabsTrigger value="primeiro">Primeiro acesso</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          )}
-
-          <form onSubmit={onSubmit} className="mt-6 space-y-4">
-            {mode === "primeiro" && (
-              <p className="text-sm text-muted-foreground">
-                Crie sua senha usando o e-mail que foi convidado pela equipe. Outros e-mails não recebem acesso.
-              </p>
-            )}
-            {mode === "esqueci" && (
-              <p className="text-sm text-muted-foreground">Informe seu e-mail para receber o link de nova senha.</p>
-            )}
-            <div className="space-y-2">
-              <Label htmlFor="email">E-mail</Label>
-              <Input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            </div>
-            {mode !== "esqueci" && (
-              <div className="space-y-2">
-                <Label htmlFor="senha">Senha</Label>
-                <Input
-                  id="senha"
-                  type="password"
-                  required
-                  autoComplete={mode === "entrar" ? "current-password" : "new-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
-            )}
-            {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            {info && (
-              <Alert>
-                <AlertDescription>{info}</AlertDescription>
-              </Alert>
-            )}
-            <Button type="submit" className="w-full" size="lg" disabled={busy}>
-              {busy && <Loader2 className="animate-spin" />}
-              {mode === "entrar" ? "Entrar" : mode === "primeiro" ? "Criar acesso" : "Enviar link"}
-            </Button>
-          </form>
-
-          <div className="mt-4 flex justify-between text-sm">
-            <button
-              type="button"
-              className="text-primary underline-offset-4 hover:underline"
-              onClick={() => { setMode(mode === "esqueci" ? "entrar" : "esqueci"); setError(null); setInfo(null); }}
-            >
-              {mode === "esqueci" ? "Voltar para entrar" : "Esqueci minha senha"}
-            </button>
-            <Link to="/" className="text-muted-foreground underline-offset-4 hover:underline">
-              Ir para a consulta
-            </Link>
+        <form onSubmit={onSubmit} className="mt-6 space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="email">E-mail</Label>
+            <Input
+              id="email"
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </div>
+          {mode === "entrar" && (
+            <div className="space-y-2">
+              <Label htmlFor="senha">Senha</Label>
+              <Input
+                id="senha"
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+          )}
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          {info && (
+            <Alert>
+              <AlertDescription>{info}</AlertDescription>
+            </Alert>
+          )}
+          <Button type="submit" className="w-full" size="lg" disabled={busy}>
+            {busy && <Loader2 className="animate-spin" />}
+            {mode === "entrar" ? "Entrar" : "Enviar link"}
+          </Button>
+        </form>
+
+        <div className="mt-4 flex justify-between text-sm">
+          <button
+            type="button"
+            className="text-primary underline-offset-4 hover:underline"
+            onClick={() => {
+              setMode(mode === "esqueci" ? "entrar" : "esqueci");
+              setError(null);
+              setInfo(null);
+            }}
+          >
+            {mode === "esqueci" ? "Voltar para entrar" : "Esqueci minha senha"}
+          </button>
+          <Link to="/" className="text-muted-foreground underline-offset-4 hover:underline">
+            Ir para a consulta
+          </Link>
+        </div>
       </div>
     </SplitScreen>
   );
