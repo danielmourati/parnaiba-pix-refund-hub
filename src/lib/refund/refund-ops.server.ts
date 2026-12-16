@@ -349,6 +349,11 @@ async function callBridge<K extends OpName>(
     bridgeEnv?.["OTP_BRIDGE_SECRET"]?.trim() || readServerEnv("OTP_BRIDGE_SECRET") || "";
   const deferWhatsApp =
     (operation === "requestCode" || operation === "submitPix") && isEvolutionConfigured();
+  if (operation === "requestCode" && !deferWhatsApp) {
+    console.warn(
+      `[otp-bridge] Evolution API não configurada localmente na VPS (chaves visíveis: ${listRuntimeEnvKeys().join(", ") || "nenhuma"}); solicitando envio remoto.`,
+    );
+  }
   let response: Response;
   try {
     response = await postBridge(
@@ -368,7 +373,19 @@ async function callBridge<K extends OpName>(
   }
   const raw = (await response.json()) as Record<string, unknown>;
   const pending = raw["pendingMessage"] as PendingWhatsAppDelivery | undefined;
-  if (!pending) return raw as OpResult<K>;
+  if (!pending) {
+    if (
+      deferWhatsApp &&
+      operation === "requestCode" &&
+      raw["ok"] === false &&
+      raw["reason"] === "whatsapp_unavailable"
+    ) {
+      console.error(
+        `[otp-bridge] ${url} ignorou deferWhatsApp=true e retornou whatsapp_unavailable. Publique a versão mais recente no Lovable para atualizar /api/public/otp-bridge.`,
+      );
+    }
+    return raw as OpResult<K>;
+  }
 
   const { pendingMessage: _discard, ...publicResult } = raw;
   if (operation === "requestCode") {
