@@ -25,6 +25,11 @@ function getEvolutionConfig(): EvolutionConfig | null {
   };
 }
 
+/** True when this server has Evolution API credentials to send WhatsApp messages directly. */
+export function isEvolutionConfigured(): boolean {
+  return getEvolutionConfig() !== null;
+}
+
 type Base = { to: string | null; nome: string; valorCentavos: number };
 export type RefundMessage =
   | (Base & { kind: "codigo"; code: string })

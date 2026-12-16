@@ -6,7 +6,8 @@ const ops = vi.hoisted(() => ({
   verifyCode: vi.fn(async () => ({ ok: false })),
   submitPix: vi.fn(async () => ({ ok: true })),
 }));
-vi.mock("@/lib/refund/refund-ops.server", () => ({ refundOps: ops }));
+const rollbackVerificationCode = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/refund/refund-ops.server", () => ({ refundOps: ops, rollbackVerificationCode }));
 
 import { Route } from "@/routes/api/public/otp-bridge";
 
@@ -14,7 +15,8 @@ const SECRET = "s".repeat(40);
 
 type Handler = (ctx: { request: Request }) => Promise<Response>;
 function post(body: unknown, authorization?: string): Promise<Response> {
-  const handlers = (Route.options as unknown as { server: { handlers: { POST: Handler } } }).server.handlers;
+  const handlers = (Route.options as unknown as { server: { handlers: { POST: Handler } } }).server
+    .handlers;
   return handlers.POST({
     request: new Request("https://app.example/api/public/otp-bridge", {
       method: "POST",
@@ -53,14 +55,30 @@ describe("OTP bridge endpoint", () => {
     expect(await res.json()).toEqual({ found: false });
     expect(ops.searchCandidate).toHaveBeenCalledWith({ query: "52998224725" });
 
-    await post({ operation: "verifyCode", data: { query: "TESTE-001", code: "123456" } }, `Bearer ${SECRET}`);
+    await post(
+      { operation: "verifyCode", data: { query: "TESTE-001", code: "123456" } },
+      `Bearer ${SECRET}`,
+    );
     expect(ops.verifyCode).toHaveBeenCalledWith({ query: "TESTE-001", code: "123456" });
+
+    await post(
+      { operation: "requestCode", data: { query: "52998224725" }, deferWhatsApp: true },
+      `Bearer ${SECRET}`,
+    );
+    expect(ops.requestCode).toHaveBeenCalledWith({ query: "52998224725" }, { deferWhatsApp: true });
+
+    const codeId = "33333333-3333-4333-8333-333333333333";
+    const rb = await post({ operation: "rollbackCode", data: { codeId } }, `Bearer ${SECRET}`);
+    expect(rb.status).toBe(200);
+    expect(rollbackVerificationCode).toHaveBeenCalledWith(codeId);
   });
 
   it("rejects unknown operations and malformed input", async () => {
     const auth = `Bearer ${SECRET}`;
     expect((await post({ operation: "deleteAll", data: {} }, auth)).status).toBe(400);
-    expect((await post({ operation: "verifyCode", data: { query: "x", code: "12" } }, auth)).status).toBe(400);
+    expect(
+      (await post({ operation: "verifyCode", data: { query: "x", code: "12" } }, auth)).status,
+    ).toBe(400);
     expect((await post("not json", auth)).status).toBe(400);
     expect(ops.verifyCode).not.toHaveBeenCalled();
   });

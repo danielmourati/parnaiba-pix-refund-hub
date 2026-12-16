@@ -33,18 +33,32 @@ export const Route = createFileRoute("/api/public/otp-bridge")({
         const parsed = bridgeRequestSchema.safeParse(payload);
         if (!parsed.success) return json({ error: "invalid_request" }, 400);
 
-        const { refundOps } = await import("@/lib/refund/refund-ops.server");
+        const { refundOps, rollbackVerificationCode } =
+          await import("@/lib/refund/refund-ops.server");
         const call = parsed.data;
         try {
           switch (call.operation) {
             case "searchCandidate":
               return json(await refundOps.searchCandidate(call.data), 200);
             case "requestCode":
-              return json(await refundOps.requestCode(call.data), 200);
+              return json(
+                call.deferWhatsApp
+                  ? await refundOps.requestCode(call.data, { deferWhatsApp: true })
+                  : await refundOps.requestCode(call.data),
+                200,
+              );
             case "verifyCode":
               return json(await refundOps.verifyCode(call.data), 200);
             case "submitPix":
-              return json(await refundOps.submitPix(call.data), 200);
+              return json(
+                call.deferWhatsApp
+                  ? await refundOps.submitPix(call.data, { deferWhatsApp: true })
+                  : await refundOps.submitPix(call.data),
+                200,
+              );
+            case "rollbackCode":
+              await rollbackVerificationCode(call.data.codeId);
+              return json({ ok: true }, 200);
           }
         } catch (e) {
           console.error(`[otp-bridge] falha em ${call.operation}`, e);

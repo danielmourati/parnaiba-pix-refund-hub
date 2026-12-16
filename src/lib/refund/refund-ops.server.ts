@@ -9,7 +9,11 @@ import {
   supabaseAdmin,
 } from "./refund.server";
 import { listRuntimeEnvKeys, readServerEnv, readServerEnvMap } from "@/lib/server-env";
-import { sendRefundMessage } from "./refund-message.server";
+import {
+  isEvolutionConfigured,
+  sendRefundMessage,
+  type RefundMessage,
+} from "./refund-message.server";
 import {
   DEFAULT_OTP_BRIDGE_URL,
   OTP_BRIDGE_MIN_SECRET_LENGTH,
@@ -56,7 +60,14 @@ async function searchCandidate(data: QueryData) {
   };
 }
 
-async function requestCode(data: QueryData) {
+type OpOptions = { deferWhatsApp?: boolean };
+
+type PendingWhatsAppDelivery = {
+  codeId?: string;
+  message: RefundMessage;
+};
+
+async function requestCode(data: QueryData, opts?: OpOptions) {
   const candidate = await findCandidate(data.query);
   if (!candidate) return { ok: false as const, reason: "not_found" as const };
   const request = await findRequest(candidate.id);
@@ -93,13 +104,23 @@ async function requestCode(data: QueryData) {
     .single();
   if (error || !row) throw new Error("Falha ao gerar o código");
 
-  const sent = await sendRefundMessage({
+  const message: RefundMessage = {
     kind: "codigo",
     to: candidate.celular,
     nome: candidate.nome,
     code,
     valorCentavos: candidate.valor_centavos,
-  });
+  };
+  if (opts?.deferWhatsApp) {
+    return {
+      ok: true as const,
+      celular: maskCelular(candidate.celular),
+      validMinutes: CODE_TTL_MINUTES,
+      pendingMessage: { codeId: row.id, message } satisfies PendingWhatsAppDelivery,
+    };
+  }
+
+  const sent = await sendRefundMessage(message);
   if (!sent.sent) {
     await supabaseAdmin.from("verification_codes").delete().eq("id", row.id);
     return { ok: false as const, reason: "whatsapp_unavailable" as const };
@@ -183,7 +204,7 @@ async function verifyCode(data: z.infer<typeof verifyCodeInput>) {
   };
 }
 
-async function submitPix(data: z.infer<typeof submitPixInput>) {
+async function submitPix(data: z.infer<typeof submitPixInput>, opts?: OpOptions) {
   const candidate = await findCandidate(data.query);
   if (!candidate) return { ok: false as const, error: "Inscrição não encontrada." };
 
@@ -246,15 +267,26 @@ async function submitPix(data: z.infer<typeof submitPixInput>) {
     .update({ session_expires_at: new Date().toISOString() })
     .eq("id", session.id);
 
-  try {
-    await sendRefundMessage({
-      kind: "pedido",
-      to: candidate.celular,
-      nome: candidate.nome,
+  const message: RefundMessage = {
+    kind: "pedido",
+    to: candidate.celular,
+    nome: candidate.nome,
+    protocolo,
+    pixMasked: maskPixKey(pix.key),
+    valorCentavos: candidate.valor_centavos,
+  };
+  if (opts?.deferWhatsApp) {
+    return {
+      ok: true as const,
       protocolo,
-      pixMasked: maskPixKey(pix.key),
       valorCentavos: candidate.valor_centavos,
-    });
+      pixMasked: maskPixKey(pix.key),
+      pendingMessage: { message } satisfies PendingWhatsAppDelivery,
+    };
+  }
+
+  try {
+    await sendRefundMessage(message);
   } catch (e) {
     console.error("[refund] falha ao enviar mensagem de pedido recebido", e);
   }
@@ -267,12 +299,18 @@ async function submitPix(data: z.infer<typeof submitPixInput>) {
   };
 }
 
+/** Deletes an unused verification_codes row when local WhatsApp delivery fails on the self-hosted copy. */
+export async function rollbackVerificationCode(codeId: string): Promise<void> {
+  await supabaseAdmin.from("verification_codes").delete().eq("id", codeId).is("used_at", null);
+}
+
 /** The candidate operations, run against the database with the service client. */
 export const refundOps = { searchCandidate, requestCode, verifyCode, submitPix };
 
 type Ops = typeof refundOps;
 type OpName = keyof Ops;
-type OpResult<K extends OpName> = Awaited<ReturnType<Ops[K]>>;
+type StripPending<T> = T extends { pendingMessage?: unknown } ? Omit<T, "pendingMessage"> : T;
+type OpResult<K extends OpName> = StripPending<Awaited<ReturnType<Ops[K]>>>;
 
 /** True when this process has no service key and must ask the Lovable deployment to run the operation. */
 export function shouldUseBridge(
@@ -286,6 +324,18 @@ export function shouldUseBridge(
   );
 }
 
+async function postBridge(url: string, secret: string, payload: unknown): Promise<Response> {
+  return fetch(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${secret}`,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
 async function callBridge<K extends OpName>(
   operation: K,
   data: Parameters<Ops[K]>[0],
@@ -297,17 +347,15 @@ async function callBridge<K extends OpName>(
     DEFAULT_OTP_BRIDGE_URL;
   const secret =
     bridgeEnv?.["OTP_BRIDGE_SECRET"]?.trim() || readServerEnv("OTP_BRIDGE_SECRET") || "";
+  const deferWhatsApp =
+    (operation === "requestCode" || operation === "submitPix") && isEvolutionConfigured();
   let response: Response;
   try {
-    response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${secret}`,
-      },
-      body: JSON.stringify({ operation, data }),
-      signal: AbortSignal.timeout(20_000),
-    });
+    response = await postBridge(
+      url,
+      secret,
+      deferWhatsApp ? { operation, data, deferWhatsApp: true } : { operation, data },
+    );
   } catch (e) {
     console.error(`[otp-bridge] sem resposta de ${url}`, e);
     throw new Error("Falha ao consultar o serviço de verificação");
@@ -318,7 +366,33 @@ async function callBridge<K extends OpName>(
     );
     throw new Error("Falha ao consultar o serviço de verificação");
   }
-  return (await response.json()) as OpResult<K>;
+  const raw = (await response.json()) as Record<string, unknown>;
+  const pending = raw["pendingMessage"] as PendingWhatsAppDelivery | undefined;
+  if (!pending) return raw as OpResult<K>;
+
+  const { pendingMessage: _discard, ...publicResult } = raw;
+  if (operation === "requestCode") {
+    const sent = await sendRefundMessage(pending.message);
+    if (!sent.sent) {
+      if (pending.codeId) {
+        await postBridge(url, secret, {
+          operation: "rollbackCode",
+          data: { codeId: pending.codeId },
+        }).catch(() => {});
+      }
+      return { ok: false, reason: "whatsapp_unavailable" } as OpResult<K>;
+    }
+    return publicResult as OpResult<K>;
+  }
+
+  if (operation === "submitPix") {
+    try {
+      await sendRefundMessage(pending.message);
+    } catch (e) {
+      console.error("[refund] falha ao enviar mensagem de pedido recebido", e);
+    }
+  }
+  return publicResult as OpResult<K>;
 }
 
 /** Runs an operation locally, or through the bridge when the service key is absent (self-hosted copy). */

@@ -13,11 +13,22 @@ export const submitPixInput = z.object({
   declaracao: z.literal(true),
 });
 
+export const rollbackCodeInput = z.object({ codeId: z.string().uuid() });
+
 export const bridgeRequestSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("searchCandidate"), data: queryInput }),
-  z.object({ operation: z.literal("requestCode"), data: queryInput }),
+  z.object({
+    operation: z.literal("requestCode"),
+    data: queryInput,
+    deferWhatsApp: z.boolean().optional(),
+  }),
   z.object({ operation: z.literal("verifyCode"), data: verifyCodeInput }),
-  z.object({ operation: z.literal("submitPix"), data: submitPixInput }),
+  z.object({
+    operation: z.literal("submitPix"),
+    data: submitPixInput,
+    deferWhatsApp: z.boolean().optional(),
+  }),
+  z.object({ operation: z.literal("rollbackCode"), data: rollbackCodeInput }),
 ]);
 export type BridgeRequest = z.infer<typeof bridgeRequestSchema>;
 
